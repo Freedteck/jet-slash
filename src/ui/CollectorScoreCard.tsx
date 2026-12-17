@@ -7,6 +7,7 @@ import {
 } from '../state/ArcadeStore';
 import { rankClassName } from '../routes/LeaderboardRoute';
 import { PartnerLogos } from './PartnerLogos';
+import { SectorBadge } from './SectorBadge';
 import {
   buildPilotCardUrl,
   synthesizeFallbackSnapshot,
@@ -74,19 +75,22 @@ export const CollectorScoreCard: React.FC<CollectorScoreCardProps> = ({
 
   const effectiveSnapshot = useMemo(
     () =>
-      highlightSnapshot ??
-      synthesizeFallbackSnapshot({
-        score: summary.score,
-        bossDefeated: summary.bossDefeated,
-        bossHpRemainingPct: summary.bossHpRemainingPct,
-        maxCombo: summary.maxCombo,
-      }),
+      highlightSnapshot
+        ? { ...highlightSnapshot, sector: summary.sector }
+        : synthesizeFallbackSnapshot({
+            score: summary.score,
+            bossDefeated: summary.bossDefeated,
+            bossHpRemainingPct: summary.bossHpRemainingPct,
+            maxCombo: summary.maxCombo,
+            sector: summary.sector,
+          }),
     [
       highlightSnapshot,
       summary.bossDefeated,
       summary.bossHpRemainingPct,
       summary.maxCombo,
       summary.score,
+      summary.sector,
     ],
   );
 
@@ -109,6 +113,7 @@ export const CollectorScoreCard: React.FC<CollectorScoreCardProps> = ({
         callsign: effectiveCallsign,
         score: summary.score,
         rank: summary.rank,
+        sector: summary.sector,
         bossDefeated: summary.bossDefeated,
         bossHpRemainingPct: summary.bossHpRemainingPct,
         maxCombo: summary.maxCombo,
@@ -124,6 +129,7 @@ export const CollectorScoreCard: React.FC<CollectorScoreCardProps> = ({
       summary.maxCombo,
       summary.rank,
       summary.score,
+      summary.sector,
     ],
   );
 
@@ -155,6 +161,7 @@ export const CollectorScoreCard: React.FC<CollectorScoreCardProps> = ({
       callsign: committed.callsign,
       score: summary.score,
       rank: summary.rank,
+      sector: summary.sector,
       bossDefeated: summary.bossDefeated,
       bossHpRemainingPct: summary.bossHpRemainingPct,
       maxCombo: summary.maxCombo,
@@ -165,6 +172,7 @@ export const CollectorScoreCard: React.FC<CollectorScoreCardProps> = ({
       callsign: committed.callsign,
       placement: committed.placement,
       summary,
+      sector: summary.sector,
       snapshot: effectiveSnapshot,
       momentSource: momentCanvas,
       shareUrl: finalShareUrl,
@@ -210,6 +218,13 @@ export const CollectorScoreCard: React.FC<CollectorScoreCardProps> = ({
           </div>
 
           <div className="debrief-badges">
+            <div className="debrief-rank-block">
+              <span className="debrief-label">SECTOR</span>
+              <span className="debrief-sector-slot">
+                <SectorBadge sector={summary.sector} />
+              </span>
+            </div>
+
             <div className="debrief-rank-block">
               <span className="debrief-label">RANK</span>
               <span className={`${rankClassName(summary.rank)} debrief-rank-giant`}>
@@ -287,6 +302,9 @@ export const CollectorScoreCard: React.FC<CollectorScoreCardProps> = ({
                   >
                     <span className="debrief-row-pos tabular-nums">#{idx + 1}</span>
                     <span className="debrief-row-callsign">{entry.callsign}</span>
+                    <span>
+                      <SectorBadge sector={entry.sector} />
+                    </span>
                     <span className="debrief-row-score tabular-nums">
                       {entry.score.toLocaleString('en-US')}
                     </span>

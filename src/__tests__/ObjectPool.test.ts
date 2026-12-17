@@ -81,6 +81,7 @@ describe('ObjectPool Fixed-Capacity & Zero-Leak Guarantees', () => {
     const engine = new JetslashEngine({ headless: true });
 
     for (let run = 0; run < 55; run += 1) {
+      engine.selectSector(run % 3 === 1 ? 'ORBITAL' : run % 3 === 2 ? 'NEBULA' : 'STRATOSPHERE');
       engine.startLaunch();
       const swoopSteps = Math.ceil(LAUNCH_SWOOP_DURATION / FIXED_DT) + 1;
       for (let s = 0; s < swoopSteps; s += 1) {

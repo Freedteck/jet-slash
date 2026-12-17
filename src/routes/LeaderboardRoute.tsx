@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { type PilotRank, useArcadeStore } from '../state/ArcadeStore';
 import { PartnerLogos } from '../ui/PartnerLogos';
+import { SectorBadge } from '../ui/SectorBadge';
 
 export function rankClassName(rank: PilotRank): string {
   switch (rank) {
@@ -42,6 +43,7 @@ export const LeaderboardRoute: React.FC = () => {
         <div className="hall-columns-head" role="row">
           <span>#</span>
           <span>CALLSIGN</span>
+          <span>SECTOR</span>
           <span>SCORE</span>
           <span>RANK</span>
           <span>BOSS</span>
@@ -68,6 +70,7 @@ export const LeaderboardRoute: React.FC = () => {
                 >
                   <span className="hall-pos tabular-nums">{posLabel}</span>
                   <span className="hall-callsign">&mdash;</span>
+                  <span className="hall-empty-dash">&mdash;</span>
                   <span className="hall-score tabular-nums">&mdash;</span>
                   <span className="hall-empty-dash">&mdash;</span>
                   <span className="hall-empty-dash">&mdash;</span>
@@ -79,6 +82,9 @@ export const LeaderboardRoute: React.FC = () => {
               <div key={entry.id} className={`hall-row${podiumModifier}`} role="row">
                 <span className="hall-pos tabular-nums">{posLabel}</span>
                 <span className="hall-callsign">{entry.callsign}</span>
+                <span>
+                  <SectorBadge sector={entry.sector} />
+                </span>
                 <span className="hall-score tabular-nums">
                   {entry.score.toLocaleString('en-US')}
                 </span>

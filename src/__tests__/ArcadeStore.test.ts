@@ -32,6 +32,7 @@ function makeSummary(overrides: Partial<RunSummary> = {}): RunSummary {
   return {
     score,
     rank: overrides.rank ?? computePilotRank(score, bossDefeated),
+    sector: overrides.sector ?? 'STRATOSPHERE',
     maxCombo: overrides.maxCombo ?? 5,
     kills: overrides.kills ?? 58,
     squadronWipes: overrides.squadronWipes ?? 4,
@@ -156,6 +157,7 @@ describe('ArcadeStore & Leaderboard Utilities', () => {
       callsign: 'C9,"JR"',
       score: 132_500,
       rank: 'S+',
+      sector: 'ORBITAL',
       maxCombo: 8,
       kills: 88,
       squadronWipes: 7,
@@ -170,8 +172,8 @@ describe('ArcadeStore & Leaderboard Utilities', () => {
     const csv = serializeLeaderboardCsv([trickyEntry]);
     const lines = csv.split('\r\n');
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toContain('Placement,Callsign,Score,Rank');
-    expect(lines[1]).toBe('1,"C9,""JR""",132500,S+,8,88,7,6,YES,0,66.3,75,2026-05-03T12:00:00.000Z');
+    expect(lines[0]).toContain('Placement,Callsign,Score,Rank,Sector');
+    expect(lines[1]).toBe('1,"C9,""JR""",132500,S+,ORBITAL,8,88,7,6,YES,0,66.3,75,2026-05-03T12:00:00.000Z');
   });
 
   it('encodes deterministic offline ISO/IEC 18004 QR matrices with intact 7x7 finder patterns', () => {
@@ -197,11 +199,13 @@ describe('ArcadeStore & Leaderboard Utilities', () => {
         callsign: 'VIPER',
         score: 148_400,
         rank: 'S+',
+        sector: 'ORBITAL',
         bossDefeated: true,
         bossHpRemainingPct: 0,
         maxCombo: 8.0,
         placement: 1,
         snapshot: {
+          sector: 'ORBITAL',
           act: 3,
           playerX: 2.5,
           playerBank: -0.4,
@@ -224,17 +228,20 @@ describe('ArcadeStore & Leaderboard Utilities', () => {
 
     expect(url.startsWith(`${hostedOrigin}/card?`)).toBe(true);
     expect(url).not.toContain('localhost');
+    expect(url).toContain('sec=o');
 
     const queryString = url.slice(url.indexOf('?'));
     const parsed = parsePilotCardSearchParams(queryString);
     expect(parsed.callsign).toBe('VIPER');
     expect(parsed.score).toBe(148_400);
     expect(parsed.rank).toBe('S+');
+    expect(parsed.sector).toBe('ORBITAL');
     expect(parsed.bossDefeated).toBe(true);
     expect(parsed.bossHpRemainingPct).toBe(0);
     expect(parsed.maxCombo).toBe(8);
     expect(parsed.placement).toBe(1);
     expect(parsed.snapshot).not.toBeNull();
+    expect(parsed.snapshot?.sector).toBe('ORBITAL');
     expect(parsed.snapshot?.act).toBe(3);
     expect(parsed.snapshot?.bossMode).toBe(4);
     expect(parsed.snapshot?.weaponMask).toBe(41);
@@ -244,13 +251,30 @@ describe('ArcadeStore & Leaderboard Utilities', () => {
 
     // Also handles full readable param names and unencoded '+' in manual rank=S+ URLs
     const manualParsed = parsePilotCardSearchParams(
-      'callsign=nova&score=96200&rank=S+&bossHp=9&defeated=0&combo=7.2',
+      'callsign=nova&score=96200&rank=S+&sector=nebula&bossHp=9&defeated=0&combo=7.2',
     );
     expect(manualParsed.callsign).toBe('NOVA');
     expect(manualParsed.rank).toBe('S+');
+    expect(manualParsed.sector).toBe('NEBULA');
     expect(manualParsed.bossDefeated).toBe(false);
     expect(manualParsed.bossHpRemainingPct).toBe(9);
     expect(manualParsed.maxCombo).toBeCloseTo(7.2, 2);
+
+    // Persists sector in localStorage and normalizes legacy entries missing sector to STRATOSPHERE
+    const storage = new MemoryStorage();
+    storage.setItem(
+      STORAGE_KEYS.leaderboard,
+      JSON.stringify([{ id: 'legacy-1', callsign: 'OLD', score: 88_000, rank: 'S', bossDefeated: false }]),
+    );
+    const legacyStore = new ArcadeStore({ storage, channelName: 'test-sector-persist' });
+    activeStores.push(legacyStore);
+    expect(legacyStore.getLeaderboard()[0]?.sector).toBe('STRATOSPHERE');
+
+    legacyStore.submitScore('COSMO', makeSummary({ score: 151_000, sector: 'NEBULA', bossDefeated: true }));
+    const reloaded = new ArcadeStore({ storage, channelName: 'test-sector-reload' });
+    activeStores.push(reloaded);
+    expect(reloaded.getLeaderboard()[0]?.callsign).toBe('COSMO');
+    expect(reloaded.getLeaderboard()[0]?.sector).toBe('NEBULA');
 
     // Full hosted URL with highlight snapshot encodes cleanly into QR matrix
     const hostedQr = encodeQrMatrix(url);

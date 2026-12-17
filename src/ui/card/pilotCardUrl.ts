@@ -1,4 +1,12 @@
-import { computePilotRank, sanitizeCallsign, type PilotRank } from '../../state/ArcadeStore';
+import {
+  computePilotRank,
+  DEFAULT_SECTOR_ID,
+  getSectorConfig,
+  normalizeSectorId,
+  sanitizeCallsign,
+  type PilotRank,
+  type SectorId,
+} from '../../state/ArcadeStore';
 
 export type SnapshotEnemyType = 0 | 1 | 2; // 0 = Scout, 1 = Interceptor, 2 = Carrier
 export type SnapshotHazardKind = 0 | 1 | 2 | 3; // 0 = player bolt, 1 = player rocket, 2 = enemy orb, 3 = impact burst
@@ -9,6 +17,7 @@ export type SnapshotBossMode = 0 | 1 | 2 | 3 | 4; // 0 = none, 1 = active hull, 
  * the `/card` QR URL so `/card` can recreate the exact sortie moment with zero backend.
  */
 export interface HighlightMomentSnapshot {
+  sector?: SectorId;
   act: 1 | 2 | 3;
   playerX: number;
   playerBank: number;
@@ -27,6 +36,7 @@ export interface PilotCardSharePayload {
   callsign: string;
   score: number;
   rank: PilotRank;
+  sector?: SectorId;
   bossDefeated: boolean;
   bossHpRemainingPct: number;
   maxCombo: number;
@@ -65,8 +75,9 @@ export function encodeHighlightMoment(snap: HighlightMomentSnapshot): string {
   const mask = clampVal(Math.round(snap.weaponMask), 0, 63)
     .toString(36)
     .padStart(2, '0');
+  const secCode = getSectorConfig(snap.sector ?? DEFAULT_SECTOR_ID).urlCode;
 
-  const head = `1${act}${px}${bank}${mask}`;
+  const head = `1${act}${px}${bank}${mask}${secCode}`;
 
   const bossPart =
     snap.bossMode === 0
@@ -122,6 +133,7 @@ export function decodeHighlightMoment(raw: string | null | undefined): Highlight
   const playerBank = decBase36Slot(head[3]!, -1, 1, 0);
   const parsedMask = parseInt(head.slice(4, 6), 36);
   const weaponMask = Number.isNaN(parsedMask) ? 0 : clampVal(parsedMask, 0, 63);
+  const sector = head.length >= 7 ? normalizeSectorId(head[6]) : DEFAULT_SECTOR_ID;
 
   const bossStr = parts[1] ?? '0';
   let bossMode: SnapshotBossMode = 0;
@@ -164,6 +176,7 @@ export function decodeHighlightMoment(raw: string | null | undefined): Highlight
   }
 
   return {
+    sector,
     act,
     playerX,
     playerBank,
@@ -188,9 +201,11 @@ export function synthesizeFallbackSnapshot(payload: {
   bossDefeated: boolean;
   bossHpRemainingPct: number;
   maxCombo: number;
+  sector?: SectorId;
 }): HighlightMomentSnapshot {
   const isBossMoment = payload.bossDefeated || payload.bossHpRemainingPct < 98;
   return {
+    sector: normalizeSectorId(payload.sector),
     act: isBossMoment ? 3 : payload.score >= 35_000 ? 2 : 1,
     playerX: 1.4,
     playerBank: -0.35,
@@ -249,11 +264,13 @@ export function buildPilotCardUrl(
     : Math.max(1, Math.min(100, Math.round(payload.bossHpRemainingPct || 100)));
   const combo = Math.max(1, Math.min(8, Number.isFinite(payload.maxCombo) ? payload.maxCombo : 1));
   const rank = payload.rank || computePilotRank(score, bossDefeated);
+  const sector = normalizeSectorId(payload.sector ?? payload.snapshot?.sector);
 
   const params = new URLSearchParams();
   params.set('c', callsign);
   params.set('s', String(score));
   params.set('r', rank);
+  params.set('sec', getSectorConfig(sector).urlCode);
   params.set('b', String(bossHp));
   params.set('d', bossDefeated ? '1' : '0');
   params.set('m', combo.toFixed(1));
@@ -261,7 +278,7 @@ export function buildPilotCardUrl(
     params.set('p', String(Math.floor(payload.placement)));
   }
   if (payload.snapshot) {
-    params.set('snap', encodeHighlightMoment(payload.snapshot));
+    params.set('snap', encodeHighlightMoment({ ...payload.snapshot, sector }));
   }
 
   return `${origin}/card?${params.toString()}`;
@@ -336,12 +353,19 @@ export function parsePilotCardSearchParams(
   const parsedPlace = rawPlace !== null ? Math.floor(Number(rawPlace)) : NaN;
   const placement = Number.isFinite(parsedPlace) && parsedPlace >= 1 ? parsedPlace : null;
 
-  const snapshot = decodeHighlightMoment(params.get('snap'));
+  const rawSnapshot = decodeHighlightMoment(params.get('snap'));
+  const rawSectorParam = params.get('sec') ?? params.get('sector') ?? params.get('space');
+  const sector =
+    rawSectorParam !== null
+      ? normalizeSectorId(rawSectorParam)
+      : normalizeSectorId(rawSnapshot?.sector);
+  const snapshot = rawSnapshot ? { ...rawSnapshot, sector } : null;
 
   return {
     callsign,
     score,
     rank,
+    sector,
     bossDefeated,
     bossHpRemainingPct,
     maxCombo,

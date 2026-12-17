@@ -1,18 +1,23 @@
 import React from 'react';
-import type { LeaderboardEntry } from '../state/ArcadeStore';
+import type { LeaderboardEntry, SectorId } from '../state/ArcadeStore';
 import { PartnerLogos } from './PartnerLogos';
+import { SectorSelectorRail } from './SectorSelectorRail';
 
 interface AttractOverlayProps {
   topEntries: readonly LeaderboardEntry[];
+  activeSector: SectorId;
   launching: boolean;
   wordmarkRef: React.RefObject<HTMLDivElement | null>;
+  onSelectSector: (sector: SectorId) => void;
   onLaunchClick: () => void;
 }
 
 export const AttractOverlay: React.FC<AttractOverlayProps> = ({
   topEntries,
+  activeSector,
   launching,
   wordmarkRef,
+  onSelectSector,
   onLaunchClick,
 }) => {
   const podium = topEntries.slice(0, 3);
@@ -115,6 +120,12 @@ export const AttractOverlay: React.FC<AttractOverlayProps> = ({
           />
         </svg>
       </div>
+
+      <SectorSelectorRail
+        activeSector={activeSector}
+        launching={launching}
+        onSelectSector={onSelectSector}
+      />
 
       <div className="attract-bottom-cluster">
         {podium.length > 0 && (

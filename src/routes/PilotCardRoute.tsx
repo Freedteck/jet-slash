@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { DEFAULT_SECTOR_ID, getSectorConfig, normalizeSectorId } from '../state/ArcadeStore';
 import { PartnerLogos } from '../ui/PartnerLogos';
+import { SectorBadge } from '../ui/SectorBadge';
 import {
   buildPilotCardUrl,
   parsePilotCardSearchParams,
@@ -22,16 +24,21 @@ export const PilotCardRoute: React.FC = () => {
     [searchParams],
   );
 
+  const sector = normalizeSectorId(card.sector ?? DEFAULT_SECTOR_ID);
+  const sectorCfg = getSectorConfig(sector);
+
   const momentSnapshot = useMemo(
     () =>
-      card.snapshot ??
-      synthesizeFallbackSnapshot({
-        score: card.score,
-        bossDefeated: card.bossDefeated,
-        bossHpRemainingPct: card.bossHpRemainingPct,
-        maxCombo: card.maxCombo,
-      }),
-    [card.bossDefeated, card.bossHpRemainingPct, card.maxCombo, card.score, card.snapshot],
+      card.snapshot
+        ? { ...card.snapshot, sector }
+        : synthesizeFallbackSnapshot({
+            score: card.score,
+            bossDefeated: card.bossDefeated,
+            bossHpRemainingPct: card.bossHpRemainingPct,
+            maxCombo: card.maxCombo,
+            sector,
+          }),
+    [card.bossDefeated, card.bossHpRemainingPct, card.maxCombo, card.score, card.snapshot, sector],
   );
 
   useEffect(() => {
@@ -52,17 +59,22 @@ export const PilotCardRoute: React.FC = () => {
       placement: card.placement,
       score: card.score,
       rank: card.rank,
+      sector,
       bossDefeated: card.bossDefeated,
       bossHpRemainingPct: card.bossHpRemainingPct,
       maxCombo: card.maxCombo,
       snapshot: momentSnapshot,
-      shareUrl: buildPilotCardUrl({ ...card, snapshot: momentSnapshot }),
+      shareUrl: buildPilotCardUrl({ ...card, sector, snapshot: momentSnapshot }),
     });
     setSavedPng(true);
   };
 
   return (
-    <main className="arcade-viewport arcade-viewport--sky pilot-card-page" aria-label="Pilot Card">
+    <main
+      className="arcade-viewport arcade-viewport--sky pilot-card-page"
+      data-sector={sector.toLowerCase()}
+      aria-label="Pilot Card"
+    >
       <section className="pilot-card-shell">
         <header className="pilot-card-header">
           <PartnerLogos />
@@ -73,11 +85,17 @@ export const PilotCardRoute: React.FC = () => {
 
         <div className="pilot-card-brand">
           <h1 className="pilot-card-wordmark">Jetslash</h1>
-          <span className="debrief-label">PILOT CARD</span>
+          <div className="pilot-card-brand-right">
+            <SectorBadge sector={sector} />
+            <span className="debrief-label">PILOT CARD</span>
+          </div>
         </div>
 
         {/* Code-Recreated Sortie Freeze-Frame from QR Coordinates */}
-        <div className="pilot-card-scene-frame">
+        <div
+          className="pilot-card-scene-frame"
+          style={{ borderColor: sectorCfg.uiAccent }}
+        >
           <canvas
             ref={sceneCanvasRef}
             width={640}
@@ -86,11 +104,12 @@ export const PilotCardRoute: React.FC = () => {
             aria-label="Recreated Sortie Highlight Moment"
           />
           <span className="pilot-card-scene-tag">
+            {sectorCfg.name} &bull;{' '}
             {momentSnapshot.act === 3
-              ? 'BOSS CLIMAX SNAPSHOT'
+              ? 'BOSS CLIMAX'
               : momentSnapshot.act === 2
-                ? 'WAVE 2 SNAPSHOT'
-                : 'WAVE 1 SNAPSHOT'}
+                ? 'WAVE 2'
+                : 'WAVE 1'}
           </span>
         </div>
 

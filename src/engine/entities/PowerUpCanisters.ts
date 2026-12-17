@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import type { PowerUpType } from '../../state/ArcadeStore';
 import { clamp, CORRIDOR_HALF_WIDTH, DESPAWN_Z } from '../core/MathScratch';
+import { DEFAULT_SECTOR_ID, type SectorId } from '../core/SectorConfig';
 import { ObjectPool } from '../pools/ObjectPool';
 
 export interface PowerUpCanister {
   group: THREE.Group;
   ringMat: THREE.MeshBasicMaterial;
+  housings: Record<SectorId, THREE.Group>;
   icons: Record<PowerUpType, THREE.Group>;
   type: PowerUpType;
   x: number;
@@ -51,12 +53,19 @@ export class PowerUpCanisters {
 
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
+  private sectorId: SectorId = DEFAULT_SECTOR_ID;
   public readonly pool: ObjectPool<PowerUpCanister>;
 
   constructor(scene: THREE.Scene) {
     // Shared ground beacon halo
     const haloGeo = new THREE.RingGeometry(1.05, 1.28, 24);
     haloGeo.rotateX(-Math.PI / 2);
+    const orbitalRingGeo = new THREE.TorusGeometry(1.08, 0.1, 6, 24);
+    orbitalRingGeo.rotateX(Math.PI / 2);
+    const nebulaOuterRingGeo = new THREE.TorusGeometry(1.2, 0.12, 6, 24);
+    nebulaOuterRingGeo.rotateX(Math.PI / 2);
+    const nebulaInnerRingGeo = new THREE.TorusGeometry(0.9, 0.055, 5, 20);
+    nebulaInnerRingGeo.rotateX(Math.PI / 2);
 
     // 1. OVERCLOCK (Gold >> chevrons)
     const chevronArmGeo = new THREE.BoxGeometry(0.18, 0.16, 0.72);
@@ -108,6 +117,9 @@ export class PowerUpCanisters {
 
     this.geometries.push(
       haloGeo,
+      orbitalRingGeo,
+      nebulaOuterRingGeo,
+      nebulaInnerRingGeo,
       chevronArmGeo,
       barrelGeo,
       spearGeo,
@@ -161,9 +173,29 @@ export class PowerUpCanisters {
         this.materials.push(ringMat);
 
         const group = new THREE.Group();
+        const stratosphereHousing = new THREE.Group();
         const haloMesh = new THREE.Mesh(haloGeo, ringMat);
         haloMesh.position.y = -0.18;
-        group.add(haloMesh);
+        stratosphereHousing.add(haloMesh);
+
+        const orbitalHousing = new THREE.Group();
+        const orbitalRing = new THREE.Mesh(orbitalRingGeo, ringMat);
+        orbitalRing.position.y = -0.18;
+        orbitalHousing.add(orbitalRing);
+
+        const nebulaHousing = new THREE.Group();
+        const nebulaOuterRing = new THREE.Mesh(nebulaOuterRingGeo, ringMat);
+        const nebulaInnerRing = new THREE.Mesh(nebulaInnerRingGeo, ringMat);
+        nebulaOuterRing.position.y = -0.18;
+        nebulaInnerRing.position.y = -0.17;
+        nebulaInnerRing.rotation.y = Math.PI / 4;
+        nebulaHousing.add(nebulaOuterRing, nebulaInnerRing);
+        const housings: Record<SectorId, THREE.Group> = {
+          STRATOSPHERE: stratosphereHousing,
+          ORBITAL: orbitalHousing,
+          NEBULA: nebulaHousing,
+        };
+        group.add(stratosphereHousing, orbitalHousing, nebulaHousing);
 
         const overclockIcon = new THREE.Group();
         overclockIcon.add(buildChevron(-0.26), buildChevron(0.28));
@@ -232,6 +264,7 @@ export class PowerUpCanisters {
         return {
           group,
           ringMat,
+          housings,
           icons,
           type: 'OVERCLOCK',
           x: 0,
@@ -262,11 +295,26 @@ export class PowerUpCanisters {
     c.vz = 10.8;
     c.spinPhase = 0;
     c.ringMat.color.setHex(meta.colorHex);
+    this.applyHousing(c);
     for (const t of ALL_POWERUP_TYPES) {
       c.icons[t].visible = t === type;
     }
     c.group.position.set(c.x, 0.38, c.z);
     return c;
+  }
+
+  public setSector(sectorId: SectorId): void {
+    this.sectorId = sectorId;
+    const active = this.pool.active;
+    for (let i = 0; i < active.length; i += 1) {
+      this.applyHousing(active[i]!);
+    }
+  }
+
+  private applyHousing(canister: PowerUpCanister): void {
+    for (const id of ['STRATOSPHERE', 'ORBITAL', 'NEBULA'] as const) {
+      canister.housings[id].visible = id === this.sectorId;
+    }
   }
 
   public step(

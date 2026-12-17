@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { RunDurationSec } from '../../state/ArcadeStore';
 import { clamp, damp, lerp, PLAYER_Z } from '../core/MathScratch';
+import {
+  DEFAULT_SECTOR_ID,
+  getSectorConfig,
+  type SectorConfig,
+} from '../core/SectorConfig';
 import type { ProjectileField } from './ProjectileField';
 
 export type BossState =
@@ -30,6 +35,23 @@ export const BOSS_CORE_RADIUS = 2.05;
 export const BOSS_HULL_HALF_WIDTH = 7.4;
 export const BOSS_LASER_HALF_WIDTH = 1.08;
 
+function mirrorBossGeometryX(source: THREE.BufferGeometry): THREE.BufferGeometry {
+  const mirrored = source.clone();
+  mirrored.scale(-1, 1, 1);
+  const index = mirrored.getIndex();
+  if (index) {
+    const values = index.array;
+    for (let i = 0; i < values.length; i += 3) {
+      const tmp = values[i + 1]!;
+      values[i + 1] = values[i + 2]!;
+      values[i + 2] = tmp;
+    }
+    index.needsUpdate = true;
+  }
+  mirrored.computeVertexNormals();
+  return mirrored;
+}
+
 export interface BossDamageResult {
   hit: boolean;
   coreExposedHit: boolean;
@@ -49,6 +71,8 @@ export interface BossDamageResult {
 export class NullPointerBoss {
   public readonly root = new THREE.Group();
   private readonly hullGroup = new THREE.Group();
+  private readonly orbitalChassisGroup = new THREE.Group();
+  private readonly nebulaChassisGroup = new THREE.Group();
   private readonly leftPylonGroup = new THREE.Group();
   private readonly rightPylonGroup = new THREE.Group();
   private readonly shutterLeft: THREE.Mesh;
@@ -61,9 +85,14 @@ export class NullPointerBoss {
   private readonly rightTelegraphMesh: THREE.Mesh;
   private readonly leftBeamMesh: THREE.Mesh;
   private readonly rightBeamMesh: THREE.Mesh;
+  private readonly obsidianMat: THREE.MeshStandardMaterial;
   private readonly coralEdgeMat: THREE.MeshStandardMaterial;
+  private readonly magentaTrimMat: THREE.MeshStandardMaterial;
+  private readonly violetCoreMat: THREE.MeshStandardMaterial;
+  private readonly amberPodMat: THREE.MeshStandardMaterial;
   private readonly telegraphMat: THREE.MeshBasicMaterial;
   private readonly beamMat: THREE.MeshBasicMaterial;
+  private sector: SectorConfig = getSectorConfig(DEFAULT_SECTOR_ID);
 
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
@@ -109,7 +138,10 @@ export class NullPointerBoss {
   };
 
   constructor(scene: THREE.Scene) {
-    const obsidianMat = new THREE.MeshStandardMaterial({
+    this.hullGroup.name = 'boss-hull';
+    this.orbitalChassisGroup.name = 'boss-chassis-orbital';
+    this.nebulaChassisGroup.name = 'boss-chassis-nebula';
+    this.obsidianMat = new THREE.MeshStandardMaterial({
       color: '#111322',
       emissive: '#090A14',
       emissiveIntensity: 0.4,
@@ -123,19 +155,19 @@ export class NullPointerBoss {
       emissiveIntensity: 0.95,
       flatShading: true,
     });
-    const magentaTrimMat = new THREE.MeshStandardMaterial({
+    this.magentaTrimMat = new THREE.MeshStandardMaterial({
       color: '#EC1C65',
       emissive: '#EC1C65',
       emissiveIntensity: 0.85,
       flatShading: true,
     });
-    const violetCoreMat = new THREE.MeshStandardMaterial({
+    this.violetCoreMat = new THREE.MeshStandardMaterial({
       color: '#C4B5FD',
       emissive: '#8B5CF6',
       emissiveIntensity: 1.35,
       flatShading: true,
     });
-    const amberPodMat = new THREE.MeshStandardMaterial({
+    this.amberPodMat = new THREE.MeshStandardMaterial({
       color: '#FF8800',
       emissive: '#FF8800',
       emissiveIntensity: 0.9,
@@ -156,11 +188,11 @@ export class NullPointerBoss {
     });
 
     this.materials.push(
-      obsidianMat,
+      this.obsidianMat,
       this.coralEdgeMat,
-      magentaTrimMat,
-      violetCoreMat,
-      amberPodMat,
+      this.magentaTrimMat,
+      this.violetCoreMat,
+      this.amberPodMat,
       this.telegraphMat,
       this.beamMat,
     );
@@ -190,26 +222,26 @@ export class NullPointerBoss {
       pylonEmitterGeo,
     );
 
-    const chassis = new THREE.Mesh(centerChassisGeo, obsidianMat);
+    const chassis = new THREE.Mesh(centerChassisGeo, this.obsidianMat);
     chassis.position.set(0, 0.3, -0.6);
 
-    const mainWing = new THREE.Mesh(sweptSpanGeo, obsidianMat);
+    const mainWing = new THREE.Mesh(sweptSpanGeo, this.obsidianMat);
     mainWing.position.set(0, 0.15, -0.2);
 
     const leadingBlade = new THREE.Mesh(coralBladeGeo, this.coralEdgeMat);
     leadingBlade.position.set(0, 0.16, 1.02);
 
-    const leftProng = new THREE.Mesh(prongGeo, magentaTrimMat);
+    const leftProng = new THREE.Mesh(prongGeo, this.magentaTrimMat);
     leftProng.position.set(-3.4, 0.1, 2.1);
-    const rightProng = new THREE.Mesh(prongGeo, magentaTrimMat);
+    const rightProng = new THREE.Mesh(prongGeo, this.magentaTrimMat);
     rightProng.position.set(3.4, 0.1, 2.1);
 
-    this.reactorCoreMesh = new THREE.Mesh(coreGeo, violetCoreMat);
+    this.reactorCoreMesh = new THREE.Mesh(coreGeo, this.violetCoreMat);
     this.reactorCoreMesh.position.set(0, 0.28, 1.25);
 
-    this.shutterLeft = new THREE.Mesh(shutterGeo, obsidianMat);
+    this.shutterLeft = new THREE.Mesh(shutterGeo, this.obsidianMat);
     this.shutterLeft.position.set(-0.85, 0.28, 2.05);
-    this.shutterRight = new THREE.Mesh(shutterGeo, obsidianMat);
+    this.shutterRight = new THREE.Mesh(shutterGeo, this.obsidianMat);
     this.shutterRight.position.set(0.85, 0.28, 2.05);
 
     this.hullGroup.add(
@@ -225,8 +257,8 @@ export class NullPointerBoss {
 
     // Destructible Outer Wing Turret Pylons
     const buildPylon = (target: THREE.Group) => {
-      const body = new THREE.Mesh(pylonBodyGeo, obsidianMat);
-      const emitter = new THREE.Mesh(pylonEmitterGeo, amberPodMat);
+      const body = new THREE.Mesh(pylonBodyGeo, this.obsidianMat);
+      const emitter = new THREE.Mesh(pylonEmitterGeo, this.amberPodMat);
       emitter.position.set(0, 0, 1.25);
       target.add(body, emitter);
     };
@@ -237,6 +269,56 @@ export class NullPointerBoss {
     this.rightPylonGroup.position.set(BOSS_PYLON_OFFSET_X, 0.15, 0.65);
 
     this.hullGroup.add(this.leftPylonGroup, this.rightPylonGroup);
+    const orbitalWingShape = new THREE.Shape();
+    orbitalWingShape.moveTo(0.7, -0.25);
+    orbitalWingShape.lineTo(8.7, 0.6);
+    orbitalWingShape.lineTo(7.6, 1.45);
+    orbitalWingShape.lineTo(1.2, 0.78);
+    orbitalWingShape.closePath();
+    const orbitalFinGeo = new THREE.ExtrudeGeometry(orbitalWingShape, { depth: 0.28, bevelEnabled: false });
+    orbitalFinGeo.rotateX(Math.PI / 2);
+    const orbitalPodGeo = new THREE.DodecahedronGeometry(0.95, 0);
+    orbitalPodGeo.scale(1.2, 0.65, 1.6);
+    const orbitalFinMirrorGeo = mirrorBossGeometryX(orbitalFinGeo);
+    const nebulaArmorGeo = new THREE.BoxGeometry(4.5, 0.9, 3.2);
+    const nebulaCannonGeo = new THREE.CylinderGeometry(0.44, 0.58, 2.4, 8);
+    nebulaCannonGeo.rotateX(Math.PI / 2);
+    const nebulaWingShape = new THREE.Shape();
+    nebulaWingShape.moveTo(0.5, -0.4);
+    nebulaWingShape.lineTo(8.6, -0.1);
+    nebulaWingShape.lineTo(8.4, 1.4);
+    nebulaWingShape.lineTo(0.7, 1.25);
+    nebulaWingShape.closePath();
+    const nebulaArmorWingGeo = new THREE.ExtrudeGeometry(nebulaWingShape, { depth: 0.42, bevelEnabled: false });
+    nebulaArmorWingGeo.rotateX(Math.PI / 2);
+    this.geometries.push(
+      orbitalFinGeo,
+      orbitalFinMirrorGeo,
+      orbitalPodGeo,
+      nebulaArmorGeo,
+      nebulaCannonGeo,
+      nebulaArmorWingGeo,
+    );
+    this.orbitalChassisGroup.add(
+      new THREE.Mesh(orbitalFinGeo, this.coralEdgeMat),
+      new THREE.Mesh(orbitalFinMirrorGeo, this.obsidianMat),
+    );
+    for (const side of [-1, 1] as const) {
+      const pod = new THREE.Mesh(orbitalPodGeo, this.amberPodMat);
+      pod.position.set(side * 7.6, 0.3, -0.2);
+      const nebulaArmor = new THREE.Mesh(nebulaArmorGeo, this.obsidianMat);
+      nebulaArmor.position.set(side * 3.1, 0.34, -0.62);
+      const nebulaWing = new THREE.Mesh(nebulaArmorWingGeo, this.coralEdgeMat);
+      nebulaWing.position.x = side * 0.2;
+      nebulaWing.scale.x = side;
+      const cannon = new THREE.Mesh(nebulaCannonGeo, this.amberPodMat);
+      cannon.position.set(side * 6.7, 0.25, 1.45);
+      this.orbitalChassisGroup.add(pod);
+      this.nebulaChassisGroup.add(nebulaArmor, nebulaWing, cannon);
+    }
+    this.hullGroup.add(this.orbitalChassisGroup, this.nebulaChassisGroup);
+    this.orbitalChassisGroup.visible = false;
+    this.nebulaChassisGroup.visible = false;
     this.root.add(this.hullGroup);
     this.root.visible = false;
 
@@ -262,6 +344,29 @@ export class NullPointerBoss {
 
     scene.add(this.root);
     scene.add(this.curtainContainer);
+  }
+
+  public setSector(sector: SectorConfig): void {
+    this.sector = sector;
+    this.orbitalChassisGroup.visible = sector.id === 'ORBITAL';
+    this.nebulaChassisGroup.visible = sector.id === 'NEBULA';
+    const b = sector.boss;
+    this.obsidianMat.color.set(b.hullHex);
+    this.obsidianMat.emissive.set(b.hullEmissiveHex);
+    this.coralEdgeMat.color.set(b.edgeHex);
+    this.coralEdgeMat.emissive.set(b.edgeHex);
+    this.magentaTrimMat.color.set(b.prongHex);
+    this.magentaTrimMat.emissive.set(b.prongHex);
+    this.violetCoreMat.color.set(b.coreHex);
+    this.violetCoreMat.emissive.set(b.coreEmissiveHex);
+    this.amberPodMat.color.set(b.podHex);
+    this.amberPodMat.emissive.set(b.podHex);
+    this.telegraphMat.color.set(b.edgeHex);
+    this.beamMat.color.set(b.edgeHex);
+  }
+
+  public getCodeName(): string {
+    return this.sector.boss.codeName;
   }
 
   public isActive(): boolean {
@@ -290,7 +395,7 @@ export class NullPointerBoss {
   }
 
   public getTempoMultiplier(): number {
-    return this.isEnraged() ? BOSS_ENRAGE_TEMPO_MULT : 1;
+    return this.isEnraged() ? this.sector.boss.enrageTempoMul : 1;
   }
 
   public getOpeningAttack(): BossAttackKind {
@@ -302,11 +407,21 @@ export class NullPointerBoss {
   }
 
   private shuffleAttackOrder(isRunStart: boolean): void {
-    for (let i = this.attackOrder.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1));
-      const tmp = this.attackOrder[i]!;
-      this.attackOrder[i] = this.attackOrder[j]!;
-      this.attackOrder[j] = tmp;
+    let beamWeight = this.sector.boss.beamSweepWeight;
+    let spreadWeight = this.sector.boss.spreadBarrageWeight;
+    let lockWeight = this.sector.boss.targetedLockWeight;
+    for (let i = 0; i < this.attackOrder.length; i += 1) {
+      const roll = Math.random() * (beamWeight + spreadWeight + lockWeight);
+      if (roll < beamWeight) {
+        this.attackOrder[i] = 'BEAM_SWEEP';
+        beamWeight = 0;
+      } else if (roll < beamWeight + spreadWeight) {
+        this.attackOrder[i] = 'SPREAD_BARRAGE';
+        spreadWeight = 0;
+      } else {
+        this.attackOrder[i] = 'TARGETED_LOCK';
+        lockWeight = 0;
+      }
     }
 
     if (isRunStart) {
@@ -391,8 +506,8 @@ export class NullPointerBoss {
     }
 
     const enraged = this.isEnraged();
-    const tempoMult = enraged ? BOSS_ENRAGE_TEMPO_MULT : 1;
-    this.animClock += dt * (enraged ? 1.16 : 1);
+    const tempoMult = this.getTempoMultiplier();
+    this.animClock += dt * (enraged ? 1 + (tempoMult - 1) * 0.65 : 1);
     this.stateTimer -= dt;
     this.coralEdgeMat.emissiveIntensity = enraged
       ? 1.28 + Math.sin(this.animClock * 16) * 0.22
@@ -444,7 +559,7 @@ export class NullPointerBoss {
         this.beginNextAttack(pilotX, events);
       }
     } else if (this.state === 'RADIAL_SALVO') {
-      this.x = Math.sin(this.animClock * 1.65) * 5.2;
+      this.x = Math.sin(this.animClock * 1.65 * this.sector.boss.trackSpeedMul) * 5.2;
       this.salvoShotTimer -= dt;
       if (this.salvoShotTimer <= 0) {
         this.salvoShotTimer = 0.56 / tempoMult;
@@ -455,7 +570,7 @@ export class NullPointerBoss {
       }
     } else if (this.state === 'TARGETED_LOCK') {
       const trackTargetX = clamp(pilotX * 0.55 + Math.sin(this.animClock * 2.2) * 1.4, -5.0, 5.0);
-      this.x = damp(this.x, trackTargetX, 4.4 * tempoMult, dt);
+      this.x = damp(this.x, trackTargetX, 4.4 * tempoMult * this.sector.boss.trackSpeedMul, dt);
       this.salvoShotTimer -= dt;
       if (this.salvoShotTimer <= 0) {
         this.salvoShotTimer = 0.6 / tempoMult;
@@ -570,30 +685,34 @@ export class NullPointerBoss {
     projectiles: ProjectileField,
     enraged: boolean,
   ): void {
+    const b = this.sector.boss;
     const speed = enraged ? 24.2 : 22;
-    const spreadAngles = [-0.36, -0.18, 0.18, 0.36];
+    const sMul = b.salvoSpreadMul;
+    const spreadAngles = [-0.36 * sMul, -0.18 * sMul, 0.18 * sMul, 0.36 * sMul];
     for (const ang of spreadAngles) {
       projectiles.spawnEnemyShot({
         x: this.x + Math.sin(ang) * 2.2,
         z: this.z + 2.2,
         vx: Math.sin(ang) * speed + clamp((pilotX - this.x) * 0.12, -2.5, 2.5),
         vz: Math.cos(ang) * speed,
-        colorHex: 0x8b5cf6,
+        colorHex: b.coreOrbHex,
         radius: 0.4,
       });
     }
   }
 
   private fireRadialPylonSalvo(projectiles: ProjectileField, enraged: boolean): void {
+    const b = this.sector.boss;
     const speed = enraged ? 25.8 : 23.5;
     const origins: number[] = [this.x];
     if (this.leftPylonHp > 0) origins.push(this.x - BOSS_PYLON_OFFSET_X);
     if (this.rightPylonHp > 0) origins.push(this.x + BOSS_PYLON_OFFSET_X);
 
+    const sMul = b.salvoSpreadMul;
     const phaseAng = Math.sin(this.animClock * 3.1) * 0.22;
     for (let o = 0; o < origins.length; o += 1) {
       const ox = origins[o]!;
-      const fan = o === 0 ? [-0.28, 0, 0.28] : [-0.18, 0.18];
+      const fan = o === 0 ? [-0.28 * sMul, 0, 0.28 * sMul] : [-0.18 * sMul, 0.18 * sMul];
       for (const a of fan) {
         const ang = a + phaseAng;
         projectiles.spawnEnemyShot({
@@ -601,7 +720,7 @@ export class NullPointerBoss {
           z: this.z + 1.8,
           vx: Math.sin(ang) * speed,
           vz: Math.cos(ang) * speed,
-          colorHex: o === 0 ? 0xff318c : 0xec1c65,
+          colorHex: o === 0 ? b.salvoCenterHex : b.salvoWingHex,
           radius: 0.38,
         });
       }
@@ -613,12 +732,14 @@ export class NullPointerBoss {
     projectiles: ProjectileField,
     enraged: boolean,
   ): void {
+    const b = this.sector.boss;
     this.lockBurstCount += 1;
-    const speed = enraged ? 27.2 : 25.0;
+    const speed = (enraged ? 27.2 : 25.0) * (this.sector.id === 'ORBITAL' ? 1.06 : 1);
     const originZ = this.z + 2.0;
     const dz = Math.max(12, PLAYER_Z - originZ);
     const baseAim = clamp(Math.atan2(pilotX - this.x, dz), -0.42, 0.42);
-    const triadOffsets = [-0.11, 0, 0.11];
+    const off = 0.11 * b.salvoSpreadMul;
+    const triadOffsets = [-off, 0, off];
 
     for (let i = 0; i < triadOffsets.length; i += 1) {
       const ang = baseAim + triadOffsets[i]!;
@@ -627,7 +748,7 @@ export class NullPointerBoss {
         z: originZ,
         vx: Math.sin(ang) * speed,
         vz: Math.cos(ang) * speed,
-        colorHex: i === 1 ? 0xff8800 : 0xff318c,
+        colorHex: i === 1 ? b.lockLeadHex : b.salvoCenterHex,
         radius: i === 1 ? 0.42 : 0.37,
       });
     }
@@ -642,7 +763,7 @@ export class NullPointerBoss {
         z: this.z + 1.5,
         vx: Math.sin(pylonAim) * (speed * 0.94),
         vz: Math.cos(pylonAim) * (speed * 0.94),
-        colorHex: 0xec1c65,
+        colorHex: b.salvoWingHex,
         radius: 0.38,
       });
     }

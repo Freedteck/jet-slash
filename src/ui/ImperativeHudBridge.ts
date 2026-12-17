@@ -15,6 +15,7 @@ export interface HudDomRefs {
   weaponTimers: Record<Exclude<PowerUpType, 'FIREWALL'>, HTMLElement | null>;
   weaponBars: Record<Exclude<PowerUpType, 'FIREWALL'>, HTMLElement | null>;
   bossPanel: HTMLElement | null;
+  bossNameValue: HTMLElement | null;
   bossPctValue: HTMLElement | null;
   bossBarFill: HTMLElement | null;
   bossCoreBadge: HTMLElement | null;
@@ -55,6 +56,8 @@ export class ImperativeHudBridge implements HudImperativeSink {
   private lastBossVisible = false;
   private lastBossPct = -1;
   private lastBossCore = false;
+  private lastBossName = '';
+  private lastBossAccent = '';
 
   private bannerRemainingSec = 0;
   private hitFlashRemainingSec = 0;
@@ -78,6 +81,8 @@ export class ImperativeHudBridge implements HudImperativeSink {
     this.lastBossVisible = false;
     this.lastBossPct = -1;
     this.lastBossCore = false;
+    this.lastBossName = '';
+    this.lastBossAccent = '';
     this.bannerRemainingSec = 0;
     this.hitFlashRemainingSec = 0;
 
@@ -105,6 +110,8 @@ export class ImperativeHudBridge implements HudImperativeSink {
     bossActive: boolean;
     bossHp01: number;
     bossCoreExposed: boolean;
+    bossName?: string;
+    bossAccentHex?: string;
   }): void {
     const r = this.refs;
     if (!r || !r.root) return;
@@ -184,6 +191,14 @@ export class ImperativeHudBridge implements HudImperativeSink {
         r.bossPanel.style.transform = snapshot.bossActive ? 'translateY(0)' : 'translateY(-14px)';
       }
       if (snapshot.bossActive) {
+        if (snapshot.bossName && snapshot.bossName !== this.lastBossName && r.bossNameValue) {
+          this.lastBossName = snapshot.bossName;
+          r.bossNameValue.textContent = snapshot.bossName;
+        }
+        if (snapshot.bossAccentHex && snapshot.bossAccentHex !== this.lastBossAccent && r.bossBarFill) {
+          this.lastBossAccent = snapshot.bossAccentHex;
+          r.bossBarFill.style.background = snapshot.bossAccentHex;
+        }
         const pct = Math.max(0, Math.ceil(snapshot.bossHp01 * 100));
         if (pct !== this.lastBossPct && r.bossPctValue) {
           this.lastBossPct = pct;

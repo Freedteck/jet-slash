@@ -1,8 +1,12 @@
 import {
   computePilotRank,
+  DEFAULT_SECTOR_ID,
+  getSectorConfig,
+  normalizeSectorId,
   sanitizeCallsign,
   type PilotRank,
   type RunSummary,
+  type SectorId,
 } from '../../state/ArcadeStore';
 import {
   buildPilotCardUrl,
@@ -17,6 +21,7 @@ export interface PilotCardRenderInput {
   summary?: RunSummary;
   score?: number;
   rank?: PilotRank;
+  sector?: SectorId;
   bossDefeated?: boolean;
   bossHpRemainingPct?: number;
   maxCombo?: number;
@@ -76,9 +81,46 @@ export function drawRecreatedMomentScene(
   ctx.rect(x, y, w, h);
   ctx.clip();
 
-  // 1. Act-Specific Atmosphere Gradient (Wave 1 Azure, Wave 2 Sunset-Twilight, Act 3 Boss Violet)
+  const sectorId = normalizeSectorId(snap.sector ?? DEFAULT_SECTOR_ID);
+  const sectorCfg = getSectorConfig(sectorId);
+
+  // 1. Sector + Act-Specific Atmosphere Gradient
   const sky = ctx.createLinearGradient(x, y, x, y + h);
-  if (snap.act === 2) {
+  if (sectorId === 'ORBITAL') {
+    if (snap.act === 2) {
+      sky.addColorStop(0, '#020513');
+      sky.addColorStop(0.36, '#081B3E');
+      sky.addColorStop(0.62, '#0891B2');
+      sky.addColorStop(1, '#05152D');
+    } else if (snap.act === 3) {
+      sky.addColorStop(0, '#03020E');
+      sky.addColorStop(0.38, '#120C36');
+      sky.addColorStop(0.64, '#4F46E5');
+      sky.addColorStop(1, '#090924');
+    } else {
+      sky.addColorStop(0, '#01030A');
+      sky.addColorStop(0.45, '#041028');
+      sky.addColorStop(0.75, '#0B3B66');
+      sky.addColorStop(1, '#04142B');
+    }
+  } else if (sectorId === 'NEBULA') {
+    if (snap.act === 2) {
+      sky.addColorStop(0, '#1D0814');
+      sky.addColorStop(0.32, '#6D1E2E');
+      sky.addColorStop(0.58, '#FF8800');
+      sky.addColorStop(1, '#3B111C');
+    } else if (snap.act === 3) {
+      sky.addColorStop(0, '#10031C');
+      sky.addColorStop(0.36, '#3C0A4E');
+      sky.addColorStop(0.62, '#EC1C65');
+      sky.addColorStop(1, '#1A072E');
+    } else {
+      sky.addColorStop(0, '#16041F');
+      sky.addColorStop(0.38, '#4C0E3E');
+      sky.addColorStop(0.68, '#FF318C');
+      sky.addColorStop(1, '#3B0D2C');
+    }
+  } else if (snap.act === 2) {
     sky.addColorStop(0, '#071A2E');
     sky.addColorStop(0.28, '#0F4668');
     sky.addColorStop(0.46, '#D97706');
@@ -98,27 +140,99 @@ export function drawRecreatedMomentScene(
   ctx.fillStyle = sky;
   ctx.fillRect(x, y, w, h);
 
-  // 2. Soft Layered Cloud Wisps
-  ctx.fillStyle =
-    snap.act === 2
-      ? 'rgba(254, 243, 199, 0.14)'
-      : snap.act === 3
-        ? 'rgba(216, 180, 254, 0.11)'
-        : 'rgba(224, 242, 254, 0.15)';
-  const clouds = [
-    [0.22, 0.62, 0.2, 0.055],
-    [0.78, 0.46, 0.22, 0.06],
-    [0.48, 0.34, 0.16, 0.04],
-  ] as const;
-  for (const [cx, cy, rx, ry] of clouds) {
+  // 2. Sector Atmospheric Features (Starfield + Curved Planet vs Cosmic Nebula vs Cumulus)
+  if (sectorId === 'ORBITAL') {
+    for (let i = 0; i < 42; i += 1) {
+      const u = ((Math.sin(i * 91.7 + 0.31) * 43758.5453) % 1 + 1) % 1;
+      const v = ((Math.cos(i * 53.9 + 0.17) * 19283.13) % 1 + 1) % 1;
+      const r = (i % 3 === 0 ? 1.8 : 1.1) * (w / 560);
+      ctx.fillStyle =
+        i % 4 === 0
+          ? 'rgba(34, 211, 238, 0.9)'
+          : i % 5 === 0
+            ? 'rgba(192, 132, 252, 0.85)'
+            : 'rgba(224, 242, 254, 0.85)';
+      ctx.beginPath();
+      ctx.arc(x + u * w, y + v * h * 0.85, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Curved Cyan Planet Horizon Arc Below
+    const planetCx = x + w * 0.5;
+    const planetCy = y + h * 1.66;
+    const planetR = h * 1.24;
+
+    const halo = ctx.createRadialGradient(
+      planetCx,
+      planetCy,
+      planetR * 0.96,
+      planetCx,
+      planetCy,
+      planetR * 1.08,
+    );
+    halo.addColorStop(0, 'rgba(34, 211, 238, 0)');
+    halo.addColorStop(0.55, 'rgba(34, 211, 238, 0.4)');
+    halo.addColorStop(1, 'rgba(34, 211, 238, 0)');
+    ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.ellipse(x + w * cx, y + h * cy, w * rx, h * ry, 0, 0, Math.PI * 2);
+    ctx.arc(planetCx, planetCy, planetR * 1.08, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.lineTo(planetCx, planetCy);
+    ctx.closePath();
     ctx.fill();
+
+    ctx.fillStyle = '#030C1E';
+    ctx.beginPath();
+    ctx.arc(planetCx, planetCy, planetR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
+    ctx.lineWidth = Math.max(1.8, w * 0.004);
+    ctx.beginPath();
+    ctx.arc(planetCx, planetCy, planetR, Math.PI * 1.22, Math.PI * 1.78);
+    ctx.stroke();
+  } else {
+    if (sectorId === 'NEBULA') {
+      for (let i = 0; i < 24; i += 1) {
+        const u = ((Math.sin(i * 67.3 + 0.19) * 24631.7) % 1 + 1) % 1;
+        const v = ((Math.cos(i * 37.1 + 0.41) * 15431.9) % 1 + 1) % 1;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(254, 240, 138, 0.72)' : 'rgba(255, 182, 213, 0.65)';
+        ctx.beginPath();
+        ctx.arc(x + u * w, y + v * h, 1.2 * (w / 560), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.fillStyle =
+      sectorId === 'NEBULA'
+        ? snap.act === 2
+          ? 'rgba(253, 186, 116, 0.2)'
+          : 'rgba(255, 110, 178, 0.19)'
+        : snap.act === 2
+          ? 'rgba(254, 243, 199, 0.14)'
+          : snap.act === 3
+            ? 'rgba(216, 180, 254, 0.11)'
+            : 'rgba(224, 242, 254, 0.15)';
+    const clouds = [
+      [0.22, 0.62, 0.2, 0.055],
+      [0.78, 0.46, 0.22, 0.06],
+      [0.48, 0.34, 0.16, 0.04],
+    ] as const;
+    for (const [cx, cy, rx, ry] of clouds) {
+      ctx.beginPath();
+      ctx.ellipse(x + w * cx, y + h * cy, w * rx, h * ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
-  // 3. Perspective High-Speed Slipstream Streaks
+  // 3. Perspective High-Speed Slipstream / Star / Cosmic-Dust Streaks
   ctx.strokeStyle =
-    snap.act === 2 ? 'rgba(253, 230, 138, 0.34)' : 'rgba(186, 230, 253, 0.36)';
+    sectorId === 'ORBITAL'
+      ? 'rgba(34, 211, 238, 0.46)'
+      : sectorId === 'NEBULA'
+        ? 'rgba(253, 186, 116, 0.42)'
+        : snap.act === 2
+          ? 'rgba(253, 230, 138, 0.34)'
+          : 'rgba(186, 230, 253, 0.36)';
   ctx.lineWidth = Math.max(1.2, w * 0.0028);
   const streaks = [
     [-11, -34, -11, -20],
@@ -167,14 +281,19 @@ export function drawRecreatedMomentScene(
       for (const curX of [snap.leftCurtainX, snap.rightCurtainX]) {
         const cTop = projectSnapshotPoint(curX, snap.bossZ + 2, x, y, w, h);
         const cBot = projectSnapshotPoint(curX, 9, x, y, w, h);
-        ctx.strokeStyle = 'rgba(255, 49, 140, 0.34)';
+        ctx.strokeStyle =
+          sectorId === 'ORBITAL'
+            ? 'rgba(0, 240, 255, 0.32)'
+            : sectorId === 'NEBULA'
+              ? 'rgba(255, 136, 0, 0.34)'
+              : 'rgba(255, 49, 140, 0.34)';
         ctx.lineWidth = 22 * unit;
         ctx.beginPath();
         ctx.moveTo(cTop.px, cTop.py);
         ctx.lineTo(cBot.px, cBot.py);
         ctx.stroke();
 
-        ctx.strokeStyle = '#FF318C';
+        ctx.strokeStyle = sectorCfg.boss.edgeHex;
         ctx.lineWidth = 6 * unit;
         ctx.beginPath();
         ctx.moveTo(cTop.px, cTop.py);
@@ -187,7 +306,7 @@ export function drawRecreatedMomentScene(
       // Defeated Dreadnought Supernova Blast
       const grad = ctx.createRadialGradient(bp.px, bp.py, 4 * unit, bp.px, bp.py, 92 * unit);
       grad.addColorStop(0, '#FFFFFF');
-      grad.addColorStop(0.32, '#FF318C');
+      grad.addColorStop(0.32, sectorCfg.boss.edgeHex);
       grad.addColorStop(0.68, 'rgba(0, 174, 239, 0.55)');
       grad.addColorStop(1, 'rgba(0, 174, 239, 0)');
       ctx.fillStyle = grad;
@@ -195,17 +314,17 @@ export function drawRecreatedMomentScene(
       ctx.arc(bp.px, bp.py, 92 * unit, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = '#7DD3FC';
+      ctx.strokeStyle = sectorCfg.uiAccent;
       ctx.lineWidth = 3 * unit;
       ctx.beginPath();
       ctx.arc(bp.px, bp.py, 68 * unit, 0, Math.PI * 2);
       ctx.stroke();
     } else {
-      // Obsidian Flying-Wing Dreadnought Silhouette
+      // Sector Dreadnought Silhouette
       const span = 128 * bs;
       const depth = 34 * bs;
-      ctx.fillStyle = '#0F1224';
-      ctx.strokeStyle = '#FF318C';
+      ctx.fillStyle = sectorCfg.boss.hullHex;
+      ctx.strokeStyle = sectorCfg.boss.edgeHex;
       ctx.lineWidth = 2.4 * unit;
       ctx.beginPath();
       ctx.moveTo(bp.px - span, bp.py - depth * 0.2);
@@ -222,15 +341,15 @@ export function drawRecreatedMomentScene(
       ctx.stroke();
 
       // Wing Turret Pylons
-      ctx.fillStyle = '#FF8800';
+      ctx.fillStyle = sectorCfg.boss.podHex;
       ctx.beginPath();
       ctx.arc(bp.px - span * 0.58, bp.py + depth * 0.25, 7.5 * bs, 0, Math.PI * 2);
       ctx.arc(bp.px + span * 0.58, bp.py + depth * 0.25, 7.5 * bs, 0, Math.PI * 2);
       ctx.fill();
 
-      // Reactor Core (Blazing Violet when exposed!)
+      // Reactor Core
       const coreExposed = snap.bossMode === 3;
-      ctx.fillStyle = coreExposed ? '#E879F9' : '#6D28D9';
+      ctx.fillStyle = coreExposed ? sectorCfg.boss.coreHex : sectorCfg.boss.coreEmissiveHex;
       ctx.beginPath();
       ctx.arc(bp.px, bp.py + depth * 0.15, (coreExposed ? 14 : 8) * bs, 0, Math.PI * 2);
       ctx.fill();
@@ -250,7 +369,7 @@ export function drawRecreatedMomentScene(
     const span = (enemy.t === 2 ? 32 : enemy.t === 1 ? 24 : 20) * es;
     const len = (enemy.t === 2 ? 26 : 22) * es;
 
-    ctx.fillStyle = enemy.t === 1 ? '#1E293B' : '#E2E8F0';
+    ctx.fillStyle = enemy.t === 1 ? sectorCfg.enemies.darkHullHex : sectorCfg.enemies.hullHex;
     ctx.beginPath();
     ctx.moveTo(ep.px, ep.py + len * 0.65);
     ctx.lineTo(ep.px + span, ep.py - len * 0.35);
@@ -260,7 +379,12 @@ export function drawRecreatedMomentScene(
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = enemy.t === 2 ? '#8B5CF6' : enemy.t === 1 ? '#EC1C65' : '#FF318C';
+    ctx.fillStyle =
+      enemy.t === 2
+        ? sectorCfg.enemies.carrierAccentHex
+        : enemy.t === 1
+          ? sectorCfg.enemies.secondaryAccentHex
+          : sectorCfg.enemies.primaryAccentHex;
     ctx.beginPath();
     ctx.arc(ep.px, ep.py, 4.5 * es, 0, Math.PI * 2);
     ctx.fill();
@@ -340,7 +464,7 @@ export function drawRecreatedMomentScene(
 
   // Hot Twin Afterburner Plumes
   for (const bx of [-7.5 * js, 7.5 * js]) {
-    ctx.fillStyle = 'rgba(0, 216, 255, 0.92)';
+    ctx.fillStyle = sectorCfg.jet.burnerOuterHex;
     ctx.beginPath();
     ctx.moveTo(bx - 4.8 * js, 20 * js);
     ctx.lineTo(bx + 4.8 * js, 20 * js);
@@ -348,7 +472,7 @@ export function drawRecreatedMomentScene(
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = '#FBBF24';
+    ctx.fillStyle = sectorCfg.jet.burnerMidHex;
     ctx.beginPath();
     ctx.moveTo(bx - 3.1 * js, 20 * js);
     ctx.lineTo(bx + 3.1 * js, 20 * js);
@@ -365,8 +489,8 @@ export function drawRecreatedMomentScene(
     ctx.fill();
   }
 
-  // Dark Chine Outline + Bright White Delta Wings + Wing-Root Contrast Panels
-  ctx.fillStyle = '#0A192F';
+  // Sector Chine Outline + Hull Delta Wings + Wing-Root Contrast Panels
+  ctx.fillStyle = sectorCfg.jet.trimHex;
   ctx.beginPath();
   ctx.moveTo(0, -38 * js);
   ctx.lineTo(35 * js, 14 * js);
@@ -376,7 +500,7 @@ export function drawRecreatedMomentScene(
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = sectorCfg.jet.hullHex;
   ctx.beginPath();
   ctx.moveTo(0, -35 * js);
   ctx.lineTo(33 * js, 13 * js);
@@ -389,8 +513,8 @@ export function drawRecreatedMomentScene(
   ctx.closePath();
   ctx.fill();
 
-  // Dark Wing-Root Contrast Chevrons
-  ctx.fillStyle = '#0A192F';
+  // Sector Wing-Root Contrast Chevrons + Wingtip Strakes
+  ctx.fillStyle = sectorCfg.jet.wingPanelHex;
   ctx.beginPath();
   ctx.moveTo(7 * js, -8 * js);
   ctx.lineTo(22 * js, 10 * js);
@@ -406,8 +530,12 @@ export function drawRecreatedMomentScene(
   ctx.closePath();
   ctx.fill();
 
-  // Cockpit Canopy Frame + Bright Cyan Core
-  ctx.fillStyle = '#0284C7';
+  ctx.fillStyle = sectorCfg.jet.accentHex;
+  ctx.fillRect(-35 * js, 11 * js, 3.2 * js, 10 * js);
+  ctx.fillRect(31.8 * js, 11 * js, 3.2 * js, 10 * js);
+
+  // Cockpit Canopy Frame + Core
+  ctx.fillStyle = sectorCfg.jet.canopyHex;
   ctx.beginPath();
   ctx.moveTo(0, -22 * js);
   ctx.lineTo(5.2 * js, 2 * js);
@@ -415,7 +543,7 @@ export function drawRecreatedMomentScene(
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = '#E0F2FE';
+  ctx.fillStyle = sectorCfg.jet.canopyCoreHex;
   ctx.beginPath();
   ctx.moveTo(0, -17 * js);
   ctx.lineTo(2.6 * js, -3 * js);
@@ -462,36 +590,55 @@ export function renderPilotCardDataUrl(input: PilotCardRenderInput): string {
     Math.min(8, Number((input.maxCombo ?? input.summary?.maxCombo ?? 1).toFixed(1))),
   );
   const rank = input.rank ?? input.summary?.rank ?? computePilotRank(score, bossDefeated);
+  const sector = normalizeSectorId(
+    input.sector ?? input.summary?.sector ?? input.snapshot?.sector ?? DEFAULT_SECTOR_ID,
+  );
+  const sectorCfg = getSectorConfig(sector);
   const placement = input.placement ?? null;
-  const effectiveSnap =
-    input.snapshot ??
-    synthesizeFallbackSnapshot({
-      score,
-      bossDefeated,
-      bossHpRemainingPct,
-      maxCombo,
-    });
+  const effectiveSnap = input.snapshot
+    ? { ...input.snapshot, sector }
+    : synthesizeFallbackSnapshot({
+        score,
+        bossDefeated,
+        bossHpRemainingPct,
+        maxCombo,
+        sector,
+      });
 
-  // 1. Stratosphere Gradient Backdrop
+  // 1. Sector-Themed Card Backdrop
   const bgGrad = ctx.createLinearGradient(0, 0, width, height);
-  bgGrad.addColorStop(0, '#061630');
-  bgGrad.addColorStop(0.52, '#103F82');
-  bgGrad.addColorStop(1, '#071B3D');
+  if (sector === 'ORBITAL') {
+    bgGrad.addColorStop(0, '#01040D');
+    bgGrad.addColorStop(0.52, '#072242');
+    bgGrad.addColorStop(1, '#040F24');
+  } else if (sector === 'NEBULA') {
+    bgGrad.addColorStop(0, '#180521');
+    bgGrad.addColorStop(0.52, '#591340');
+    bgGrad.addColorStop(1, '#260824');
+  } else {
+    bgGrad.addColorStop(0, '#061630');
+    bgGrad.addColorStop(0.52, '#103F82');
+    bgGrad.addColorStop(1, '#071B3D');
+  }
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, width, height);
 
   // Outer Frame
   drawChamferRect(ctx, 24, 24, width - 48, height - 48, 24);
-  ctx.fillStyle = 'rgba(5, 16, 36, 0.78)';
+  ctx.fillStyle = 'rgba(5, 14, 32, 0.8)';
   ctx.fill();
   ctx.lineWidth = 2.5;
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+  ctx.strokeStyle = sectorCfg.uiAccent;
   ctx.stroke();
 
-  // Header: Jetslash Wordmark + Cloud9 x JetBrains Lockup
+  // Header: Jetslash Wordmark + Sector Pill + Cloud9 x JetBrains Lockup
   ctx.fillStyle = '#FFFFFF';
   ctx.font = 'italic 900 54px "Oxanium", sans-serif';
   ctx.fillText('Jetslash', 58, 94);
+
+  ctx.fillStyle = sectorCfg.uiAccent;
+  ctx.font = '800 18px "Orbitron", sans-serif';
+  ctx.fillText(`// ${sectorCfg.indexLabel} ${sectorCfg.name}`, 332, 88);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#BAE6FD';
@@ -524,7 +671,7 @@ export function renderPilotCardDataUrl(input: PilotCardRenderInput): string {
 
   drawChamferRect(ctx, frameX, frameY, frameW, frameH, 16);
   ctx.lineWidth = 2;
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+  ctx.strokeStyle = sectorCfg.uiAccent;
   ctx.stroke();
 
   // Left Column Bottom: Pilot Callsign & Placement Plate
@@ -632,6 +779,7 @@ export function renderPilotCardDataUrl(input: PilotCardRenderInput): string {
       callsign,
       score,
       rank,
+      sector,
       bossDefeated,
       bossHpRemainingPct,
       maxCombo,

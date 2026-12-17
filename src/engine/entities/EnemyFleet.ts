@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { PowerUpType } from '../../state/ArcadeStore';
 import { clamp, CORRIDOR_HALF_WIDTH, DESPAWN_Z } from '../core/MathScratch';
+import {
+  DEFAULT_SECTOR_ID,
+  getSectorConfig,
+  type SectorConfig,
+} from '../core/SectorConfig';
 import type { EnemyArchetype } from '../director/ScoreSystem';
 import { ObjectPool } from '../pools/ObjectPool';
 import type { ProjectileField } from './ProjectileField';
@@ -11,6 +16,8 @@ export interface EnemyUnit {
   droneMesh: THREE.Group;
   interceptorMesh: THREE.Group;
   carrierMesh: THREE.Group;
+  orbitalVariantMesh: THREE.Group;
+  nebulaVariantMesh: THREE.Group;
   archetype: EnemyArchetype;
   squadronSlot: number; // -1 if standalone
   dropPowerUp: PowerUpType | null;
@@ -82,6 +89,9 @@ export class EnemyFleet {
   }));
   private nextSquadronCursor = 0;
   private nextSquadronId = 1;
+
+  private readonly allUnits: EnemyUnit[] = [];
+  private sector: SectorConfig = getSectorConfig(DEFAULT_SECTOR_ID);
 
   private readonly darkHullMat: THREE.MeshStandardMaterial;
   private readonly coralMat: THREE.MeshStandardMaterial;
@@ -235,6 +245,42 @@ export class EnemyFleet {
       carrierStripeGeo,
     );
 
+    const orbitalBodyGeo = new THREE.OctahedronGeometry(0.78, 0);
+    orbitalBodyGeo.scale(0.62, 0.42, 1.55);
+    const orbitalWingShape = new THREE.Shape();
+    orbitalWingShape.moveTo(0.12, -0.75);
+    orbitalWingShape.lineTo(1.38, -0.12);
+    orbitalWingShape.lineTo(1.12, 0.78);
+    orbitalWingShape.lineTo(0.18, 0.52);
+    orbitalWingShape.closePath();
+    const orbitalWingGeo = new THREE.ExtrudeGeometry(orbitalWingShape, { depth: 0.1, bevelEnabled: false });
+    orbitalWingGeo.rotateX(Math.PI / 2);
+    const orbitalWingMirror = mirrorGeometryX(orbitalWingGeo);
+    const orbitalNacelleGeo = new THREE.CylinderGeometry(0.12, 0.16, 1.12, 6);
+    orbitalNacelleGeo.rotateX(Math.PI / 2);
+    const nebulaBodyGeo = new THREE.BoxGeometry(1.45, 0.5, 1.65);
+    const nebulaWingShape = new THREE.Shape();
+    nebulaWingShape.moveTo(0.18, -0.6);
+    nebulaWingShape.lineTo(2.0, -0.3);
+    nebulaWingShape.lineTo(1.85, 0.72);
+    nebulaWingShape.lineTo(0.2, 0.65);
+    nebulaWingShape.closePath();
+    const nebulaWingGeo = new THREE.ExtrudeGeometry(nebulaWingShape, { depth: 0.18, bevelEnabled: false });
+    nebulaWingGeo.rotateX(Math.PI / 2);
+    const nebulaWingMirror = mirrorGeometryX(nebulaWingGeo);
+    const nebulaCannonGeo = new THREE.CylinderGeometry(0.16, 0.22, 1.05, 6);
+    nebulaCannonGeo.rotateX(Math.PI / 2);
+    this.geometries.push(
+      orbitalBodyGeo,
+      orbitalWingGeo,
+      orbitalWingMirror,
+      orbitalNacelleGeo,
+      nebulaBodyGeo,
+      nebulaWingGeo,
+      nebulaWingMirror,
+      nebulaCannonGeo,
+    );
+
     this.pool = new ObjectPool<EnemyUnit>({
       capacity: 64,
       reclaimOldestWhenFull: false,
@@ -295,16 +341,44 @@ export class EnemyFleet {
           cCore,
         );
 
-        group.add(droneMesh, interceptorMesh, carrierMesh);
+        const orbitalVariantMesh = new THREE.Group();
+        const orbitalBody = new THREE.Mesh(orbitalBodyGeo, unitHullMat);
+        const orbitalWingR = new THREE.Mesh(orbitalWingGeo, unitHullMat);
+        const orbitalWingL = new THREE.Mesh(orbitalWingMirror, unitHullMat);
+        const orbitalBoomL = new THREE.Mesh(orbitalNacelleGeo, this.coralMat);
+        const orbitalBoomR = new THREE.Mesh(orbitalNacelleGeo, this.coralMat);
+        orbitalBoomL.position.set(-0.88, 0.04, -0.12);
+        orbitalBoomR.position.set(0.88, 0.04, -0.12);
+        orbitalVariantMesh.add(orbitalBody, orbitalWingR, orbitalWingL, orbitalBoomL, orbitalBoomR);
+
+        const nebulaVariantMesh = new THREE.Group();
+        const nebulaBody = new THREE.Mesh(nebulaBodyGeo, this.darkHullMat);
+        const nebulaWingR = new THREE.Mesh(nebulaWingGeo, unitHullMat);
+        const nebulaWingL = new THREE.Mesh(nebulaWingMirror, unitHullMat);
+        const nebulaCannonL = new THREE.Mesh(nebulaCannonGeo, this.amberMat);
+        const nebulaCannonR = new THREE.Mesh(nebulaCannonGeo, this.amberMat);
+        nebulaCannonL.position.set(-1.35, 0.12, -0.15);
+        nebulaCannonR.position.set(1.35, 0.12, -0.15);
+        nebulaVariantMesh.add(nebulaBody, nebulaWingR, nebulaWingL, nebulaCannonL, nebulaCannonR);
+
+        group.add(
+          droneMesh,
+          interceptorMesh,
+          carrierMesh,
+          orbitalVariantMesh,
+          nebulaVariantMesh,
+        );
         group.visible = false;
         this.root.add(group);
 
-        return {
+        const unit: EnemyUnit = {
           group,
           hullMat: unitHullMat,
           droneMesh,
           interceptorMesh,
           carrierMesh,
+          orbitalVariantMesh,
+          nebulaVariantMesh,
           archetype: 'BUG_DRONE',
           squadronSlot: -1,
           dropPowerUp: null,
@@ -322,13 +396,17 @@ export class EnemyFleet {
           fireCooldown: 1.5,
           hitFlashTimer: 0,
         };
+        this.allUnits.push(unit);
+        return unit;
       },
       onAcquire: (e) => {
         e.group.visible = true;
         e.age = 0;
         e.hitFlashTimer = 0;
-        e.hullMat.emissive.setHex(0x1e293b);
+        e.hullMat.color.set(this.sector.enemies.hullHex);
+        e.hullMat.emissive.setHex(this.sector.enemies.hullEmissiveHex);
         e.hullMat.emissiveIntensity = 0.28;
+        this.setUnitGeometry(e);
       },
       onRelease: (e) => {
         e.group.visible = false;
@@ -337,6 +415,42 @@ export class EnemyFleet {
     });
 
     scene.add(this.root);
+  }
+
+  public setSector(sector: SectorConfig): void {
+    this.sector = sector;
+    const p = sector.enemies;
+    this.darkHullMat.color.set(p.darkHullHex);
+    this.coralMat.color.set(p.primaryAccentHex);
+    this.coralMat.emissive.set(p.primaryAccentHex);
+    this.magentaMat.color.set(p.secondaryAccentHex);
+    this.magentaMat.emissive.set(p.secondaryAccentHex);
+    this.violetMat.color.set(p.carrierAccentHex);
+    this.violetMat.emissive.set(p.carrierAccentHex);
+    this.amberMat.color.set(p.thrusterHex);
+    this.amberMat.emissive.set(p.thrusterHex);
+
+    for (let i = 0; i < this.allUnits.length; i += 1) {
+      const u = this.allUnits[i]!;
+      this.setUnitGeometry(u);
+      u.hullMat.color.set(p.hullHex);
+      if (u.hitFlashTimer <= 0) {
+        u.hullMat.emissive.setHex(p.hullEmissiveHex);
+      }
+    }
+  }
+
+  private setUnitGeometry(unit: EnemyUnit): void {
+    const isDrone = unit.archetype === 'BUG_DRONE';
+    const isInterceptor = unit.archetype === 'GLITCH_INTERCEPTOR';
+    unit.droneMesh.visible = isDrone;
+    unit.interceptorMesh.visible = isInterceptor;
+    unit.carrierMesh.visible = !isDrone && !isInterceptor;
+    unit.orbitalVariantMesh.visible = this.sector.id === 'ORBITAL';
+    unit.nebulaVariantMesh.visible = this.sector.id === 'NEBULA';
+    const scale = isDrone ? 0.78 : isInterceptor ? 1 : 1.38;
+    unit.orbitalVariantMesh.scale.setScalar(scale);
+    unit.nebulaVariantMesh.scale.setScalar(scale);
   }
 
   public beginSquadron(memberCount: number): number {
@@ -366,41 +480,35 @@ export class EnemyFleet {
     const e = this.pool.acquire();
     if (!e) return null;
 
+    const p = this.sector.enemies;
     e.archetype = params.archetype;
     e.squadronSlot = params.squadronSlot ?? -1;
     e.dropPowerUp = params.dropPowerUp ?? null;
     e.anchorX = clamp(params.x, -CORRIDOR_HALF_WIDTH + 1.2, CORRIDOR_HALF_WIDTH - 1.2);
     e.x = e.anchorX;
     e.z = params.z;
-    e.swayAmp = params.swayAmp ?? 0;
-    e.swayFreq = params.swayFreq ?? 2.2;
+    e.swayAmp = (params.swayAmp ?? 0) * p.swayAmpMul;
+    e.swayFreq = (params.swayFreq ?? 2.2) * p.swayFreqMul;
     e.phaseOffset = params.phaseOffset ?? 0;
 
     if (params.archetype === 'BUG_DRONE') {
       e.maxHp = 22;
       e.hitRadius = 0.95;
-      e.vz = params.vz ?? 12.2;
+      e.vz = (params.vz ?? 12.2) * p.speedMul;
       e.fireCooldown = params.initialFireDelay ?? 1.25;
-      e.droneMesh.visible = true;
-      e.interceptorMesh.visible = false;
-      e.carrierMesh.visible = false;
     } else if (params.archetype === 'GLITCH_INTERCEPTOR') {
       e.maxHp = 48;
       e.hitRadius = 1.18;
-      e.vz = params.vz ?? 15.8;
+      e.vz = (params.vz ?? 15.8) * p.speedMul;
       e.fireCooldown = params.initialFireDelay ?? 0.95;
-      e.droneMesh.visible = false;
-      e.interceptorMesh.visible = true;
-      e.carrierMesh.visible = false;
     } else {
       e.maxHp = 115;
       e.hitRadius = 1.68;
-      e.vz = params.vz ?? 8.8;
+      e.vz = (params.vz ?? 8.8) * p.speedMul;
       e.fireCooldown = params.initialFireDelay ?? 1.05;
-      e.droneMesh.visible = false;
-      e.interceptorMesh.visible = false;
-      e.carrierMesh.visible = true;
     }
+
+    this.setUnitGeometry(e);
 
     e.hp = e.maxHp;
     e.group.position.set(e.x, 0.12, e.z);
@@ -460,8 +568,12 @@ export class EnemyFleet {
         e.z += e.vz * dt;
         const prevX = e.x;
         if (e.swayAmp > 0) {
+          const orbitalDash = this.sector.id === 'ORBITAL'
+            ? Math.sign(Math.sin(e.age * 4.8 + e.phaseOffset)) *
+              Math.max(0, (Math.abs(Math.sin(e.age * 4.8 + e.phaseOffset)) - 0.56) * 2.0)
+            : 0;
           e.x = clamp(
-            e.anchorX + Math.sin(e.age * e.swayFreq + e.phaseOffset) * e.swayAmp,
+            e.anchorX + Math.sin(e.age * e.swayFreq + e.phaseOffset) * e.swayAmp + orbitalDash,
             -CORRIDOR_HALF_WIDTH + 1.0,
             CORRIDOR_HALF_WIDTH - 1.0,
           );
@@ -487,7 +599,7 @@ export class EnemyFleet {
       }
 
       const flashing = e.hitFlashTimer > 0;
-      e.hullMat.emissive.setHex(flashing ? 0xffffff : 0x1e293b);
+      e.hullMat.emissive.setHex(flashing ? 0xffffff : this.sector.enemies.hullEmissiveHex);
       e.hullMat.emissiveIntensity = flashing ? 2.4 : 0.34;
       const flashScale = flashing ? 1.42 : 1.28;
       e.group.scale.setScalar(flashScale);
@@ -501,51 +613,70 @@ export class EnemyFleet {
     pilotZ: number,
     projectiles: ProjectileField,
   ): void {
+    const p = this.sector.enemies;
     if (e.archetype === 'BUG_DRONE') {
-      e.fireCooldown = 1.95;
-      projectiles.spawnEnemyShot({
-        x: e.x,
-        z: e.z + 0.9,
-        vx: clamp((pilotX - e.x) * 0.28, -4.5, 4.5),
-        vz: 21.5,
-        colorHex: 0xff318c,
-        radius: 0.34,
-      });
+      e.fireCooldown = p.dartingInterceptorBias ? 1.72 : 1.95;
+      const shotSpeed = p.dartingInterceptorBias ? 23.8 : 21.5;
+      if (p.heavySpreadDronePair) {
+        // Nebula heavy/wide 2-orb spread pattern
+        for (const side of [-1, 1] as const) {
+          projectiles.spawnEnemyShot({
+            x: e.x + side * 0.45,
+            z: e.z + 0.9,
+            vx: clamp((pilotX - e.x) * 0.22 + side * 3.1, -6.5, 6.5),
+            vz: 19.8,
+            colorHex: p.droneShotHex,
+            radius: 0.36,
+          });
+        }
+      } else {
+        projectiles.spawnEnemyShot({
+          x: e.x,
+          z: e.z + 0.9,
+          vx: clamp((pilotX - e.x) * 0.28, -4.5, 4.5),
+          vz: shotSpeed,
+          colorHex: p.droneShotHex,
+          radius: 0.34,
+        });
+      }
     } else if (e.archetype === 'GLITCH_INTERCEPTOR') {
-      e.fireCooldown = 1.45;
+      e.fireCooldown = p.dartingInterceptorBias ? 1.28 : 1.45;
       const dx = pilotX - e.x;
       const dz = Math.max(6, pilotZ - e.z);
       const len = Math.hypot(dx, dz);
-      const speed = 26.5;
+      const speed = p.dartingInterceptorBias ? 29.0 : p.heavySpreadDronePair ? 24.5 : 26.5;
       const vx = (dx / len) * speed;
       const vz = (dz / len) * speed;
+      const off = p.interceptorTwinOffset;
       projectiles.spawnEnemyShot({
-        x: e.x - 0.55,
+        x: e.x - off,
         z: e.z + 0.8,
-        vx,
+        vx: vx - (p.heavySpreadDronePair ? 1.8 : 0),
         vz,
-        colorHex: 0xec1c65,
+        colorHex: p.interceptorShotHex,
         radius: 0.36,
       });
       projectiles.spawnEnemyShot({
-        x: e.x + 0.55,
+        x: e.x + off,
         z: e.z + 0.8,
-        vx,
+        vx: vx + (p.heavySpreadDronePair ? 1.8 : 0),
         vz,
-        colorHex: 0xec1c65,
+        colorHex: p.interceptorShotHex,
         radius: 0.36,
       });
     } else {
-      // Compiler Carrier 3-way violet/amber fan salvo
+      // Compiler Carrier 3-way fan salvo (wider in Nebula, tighter/faster in Orbital)
       e.fireCooldown = 1.65;
-      const angles = [-0.26, 0, 0.26];
+      const spread = 0.26 * p.spreadAngleMul;
+      const angles = [-spread, 0, spread];
+      const speed = p.dartingInterceptorBias ? 24.0 : 22.0;
       for (const ang of angles) {
         projectiles.spawnEnemyShot({
           x: e.x + Math.sin(ang) * 0.8,
           z: e.z + 1.1,
-          vx: Math.sin(ang) * 22,
-          vz: Math.cos(ang) * 22,
-          colorHex: ang === 0 ? 0xff8800 : 0x8b5cf6,
+          vx: Math.sin(ang) * speed,
+          vz: Math.cos(ang) * speed,
+          colorHex: ang === 0 ? p.carrierCenterShotHex : p.carrierSideShotHex,
           radius: 0.42,
         });
       }

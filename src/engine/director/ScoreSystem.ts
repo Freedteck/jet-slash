@@ -4,6 +4,7 @@ import {
   type RunSummary,
 } from '../../state/ArcadeStore';
 import { clamp } from '../core/MathScratch';
+import { DEFAULT_SECTOR_ID, type SectorId } from '../core/SectorConfig';
 
 export type EnemyArchetype = 'BUG_DRONE' | 'GLITCH_INTERCEPTOR' | 'COMPILER_CARRIER';
 
@@ -132,6 +133,7 @@ export class ScoreSystem {
     bossHp01: number;
     durationPlayedSec: number;
     configuredDurationSec: RunDurationSec;
+    sector?: SectorId;
   }): RunSummary {
     const bossDefeated = this.bossDefeated || params.bossHp01 <= 0;
     const bossHpRemainingPct = bossDefeated
@@ -141,6 +143,7 @@ export class ScoreSystem {
     return {
       score: this.score,
       rank: computePilotRank(this.score, bossDefeated),
+      sector: params.sector ?? DEFAULT_SECTOR_ID,
       maxCombo: Math.round(this.maxCombo * 10) / 10,
       kills: this.kills,
       squadronWipes: this.squadronWipes,

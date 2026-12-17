@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GamePhase } from '../../state/ArcadeStore';
+import type { SectorConfig } from '../core/SectorConfig';
 import type { SkyPiercerJet } from '../entities/SkyPiercerJet';
 import {
   clamp,
@@ -67,6 +68,10 @@ export class TitleSlashRig {
     this.root.add(this.contrailMesh);
 
     scene.add(this.root);
+  }
+
+  public setSector(sector: SectorConfig): void {
+    this.contrailMat.color.set(sector.jet.contrailHex);
   }
 
   public resetSlashSequence(): void {

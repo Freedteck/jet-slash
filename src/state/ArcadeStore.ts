@@ -1,4 +1,29 @@
 import { useSyncExternalStore } from 'react';
+import {
+  ATTRACT_SECTOR_CYCLE_SEC,
+  DEFAULT_SECTOR_ID,
+  getNextSectorId,
+  getSectorConfig,
+  isValidSectorId,
+  normalizeSectorId,
+  SECTOR_ORDER,
+  SECTORS,
+  type SectorConfig,
+  type SectorId,
+} from '../engine/core/SectorConfig';
+
+export {
+  ATTRACT_SECTOR_CYCLE_SEC,
+  DEFAULT_SECTOR_ID,
+  getNextSectorId,
+  getSectorConfig,
+  isValidSectorId,
+  normalizeSectorId,
+  SECTOR_ORDER,
+  SECTORS,
+  type SectorConfig,
+  type SectorId,
+};
 
 export type GamePhase = 'ATTRACT' | 'LAUNCHING' | 'PLAYING' | 'SCORE_CARD';
 
@@ -24,6 +49,7 @@ export interface OperatorConfig {
 export interface RunSummary {
   score: number;
   rank: PilotRank;
+  sector: SectorId;
   maxCombo: number;
   kills: number;
   squadronWipes: number;
@@ -51,6 +77,8 @@ export interface HudImperativeSink {
     bossActive: boolean;
     bossHp01: number;
     bossCoreExposed: boolean;
+    bossName?: string;
+    bossAccentHex?: string;
   }): void;
   triggerBanner(title: string, subtitle?: string, tone?: 'c9' | 'jb' | 'boss'): void;
   spawnScorePopup(ndcX: number, ndcY: number, label: string, accent: string): void;
@@ -110,6 +138,7 @@ export const SEEDED_RIVAL_ENTRIES: readonly LeaderboardEntry[] = Object.freeze([
     callsign: 'ACE',
     score: 148_400,
     rank: 'S+',
+    sector: 'STRATOSPHERE',
     maxCombo: 8,
     kills: 94,
     squadronWipes: 9,
@@ -125,6 +154,7 @@ export const SEEDED_RIVAL_ENTRIES: readonly LeaderboardEntry[] = Object.freeze([
     callsign: 'VIPER',
     score: 126_850,
     rank: 'S+',
+    sector: 'ORBITAL',
     maxCombo: 8,
     kills: 86,
     squadronWipes: 8,
@@ -140,6 +170,7 @@ export const SEEDED_RIVAL_ENTRIES: readonly LeaderboardEntry[] = Object.freeze([
     callsign: 'NOVA',
     score: 96_200,
     rank: 'S',
+    sector: 'NEBULA',
     maxCombo: 7,
     kills: 79,
     squadronWipes: 7,
@@ -155,6 +186,7 @@ export const SEEDED_RIVAL_ENTRIES: readonly LeaderboardEntry[] = Object.freeze([
     callsign: 'ECHO',
     score: 78_900,
     rank: 'A',
+    sector: 'STRATOSPHERE',
     maxCombo: 6,
     kills: 71,
     squadronWipes: 6,
@@ -170,6 +202,7 @@ export const SEEDED_RIVAL_ENTRIES: readonly LeaderboardEntry[] = Object.freeze([
     callsign: 'APEX',
     score: 64_500,
     rank: 'A',
+    sector: 'ORBITAL',
     maxCombo: 5,
     kills: 63,
     squadronWipes: 5,
@@ -185,6 +218,7 @@ export const SEEDED_RIVAL_ENTRIES: readonly LeaderboardEntry[] = Object.freeze([
     callsign: 'GHOST',
     score: 52_300,
     rank: 'A',
+    sector: 'NEBULA',
     maxCombo: 4,
     kills: 55,
     squadronWipes: 4,
@@ -200,6 +234,7 @@ export const SEEDED_RIVAL_ENTRIES: readonly LeaderboardEntry[] = Object.freeze([
     callsign: 'ZERO',
     score: 41_750,
     rank: 'B',
+    sector: 'STRATOSPHERE',
     maxCombo: 4,
     kills: 48,
     squadronWipes: 3,
@@ -215,6 +250,7 @@ export const SEEDED_RIVAL_ENTRIES: readonly LeaderboardEntry[] = Object.freeze([
     callsign: 'BLITZ',
     score: 33_100,
     rank: 'B',
+    sector: 'ORBITAL',
     maxCombo: 3,
     kills: 41,
     squadronWipes: 2,
@@ -230,6 +266,7 @@ export const SEEDED_RIVAL_ENTRIES: readonly LeaderboardEntry[] = Object.freeze([
     callsign: 'SKY',
     score: 26_400,
     rank: 'B',
+    sector: 'STRATOSPHERE',
     maxCombo: 3,
     kills: 35,
     squadronWipes: 2,
@@ -245,6 +282,7 @@ export const SEEDED_RIVAL_ENTRIES: readonly LeaderboardEntry[] = Object.freeze([
     callsign: 'ROOK',
     score: 19_800,
     rank: 'C',
+    sector: 'NEBULA',
     maxCombo: 2,
     kills: 28,
     squadronWipes: 1,
@@ -284,6 +322,7 @@ export function serializeLeaderboardCsv(entries: readonly LeaderboardEntry[]): s
     'Callsign',
     'Score',
     'Rank',
+    'Sector',
     'MaxCombo',
     'Kills',
     'SquadronWipes',
@@ -301,6 +340,7 @@ export function serializeLeaderboardCsv(entries: readonly LeaderboardEntry[]): s
       entry.callsign,
       entry.score,
       entry.rank,
+      entry.sector,
       entry.maxCombo,
       entry.kills,
       entry.squadronWipes,
@@ -368,6 +408,7 @@ function normalizeEntry(raw: unknown): LeaderboardEntry | null {
     callsign: typeof obj.callsign === 'string' && obj.callsign.trim().length > 0 ? sanitizeCallsign(obj.callsign) : 'SKY9',
     score,
     rank,
+    sector: normalizeSectorId(obj.sector),
     maxCombo: typeof obj.maxCombo === 'number' && Number.isFinite(obj.maxCombo) ? Math.max(1, Math.min(8, Number(obj.maxCombo))) : 1,
     kills: typeof obj.kills === 'number' && Number.isFinite(obj.kills) ? Math.max(0, Math.floor(obj.kills)) : 0,
     squadronWipes: typeof obj.squadronWipes === 'number' && Number.isFinite(obj.squadronWipes) ? Math.max(0, Math.floor(obj.squadronWipes)) : 0,
@@ -581,6 +622,7 @@ export class ArcadeStore {
       callsign: sanitizeCallsign(callsign),
       score: cleanScore,
       rank: computePilotRank(cleanScore, bossDefeated),
+      sector: normalizeSectorId(summary.sector),
       maxCombo: Math.max(1, Math.min(8, Number.isFinite(summary.maxCombo) ? summary.maxCombo : 1)),
       kills: Math.max(0, Math.floor(summary.kills || 0)),
       squadronWipes: Math.max(0, Math.floor(summary.squadronWipes || 0)),

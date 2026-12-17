@@ -3,8 +3,10 @@ import { WebAudioEngine } from '../audio/WebAudioEngine';
 import { JetslashEngine } from '../engine/core/JetslashEngine';
 import {
   arcadeStore,
+  DEFAULT_SECTOR_ID,
   type GamePhase,
   type RunSummary,
+  type SectorId,
   useArcadeStore,
 } from '../state/ArcadeStore';
 import { AttractOverlay } from '../ui/AttractOverlay';
@@ -23,6 +25,7 @@ export const ArcadeRoute: React.FC = () => {
   const { config, leaderboard } = useArcadeStore();
 
   const [phase, setPhase] = useState<GamePhase>('ATTRACT');
+  const [activeSector, setActiveSector] = useState<SectorId>(DEFAULT_SECTOR_ID);
   const [lastSummary, setLastSummary] = useState<RunSummary | null>(null);
   const [lastMomentCanvas, setLastMomentCanvas] = useState<HTMLCanvasElement | null>(null);
   const [lastMomentPreviewUrl, setLastMomentPreviewUrl] = useState<string | null>(null);
@@ -45,6 +48,9 @@ export const ArcadeRoute: React.FC = () => {
       callbacks: {
         onFirstUserGesture: () => {
           audio.unlock();
+        },
+        onSectorChange: (nextSector) => {
+          setActiveSector(nextSector);
         },
         onPhaseChange: (nextPhase, summary) => {
           setPhase(nextPhase);
@@ -83,6 +89,12 @@ export const ArcadeRoute: React.FC = () => {
     audioRef.current?.applyConfig(config);
   }, [config]);
 
+  const handleSelectSector = useCallback((sector: SectorId) => {
+    audioRef.current?.unlock();
+    setActiveSector(sector);
+    engineRef.current?.selectSector(sector);
+  }, []);
+
   const handleLaunch = useCallback(() => {
     audioRef.current?.unlock();
     engineRef.current?.startLaunch();
@@ -93,7 +105,11 @@ export const ArcadeRoute: React.FC = () => {
   }, []);
 
   return (
-    <main className="arcade-viewport" aria-label="Jetslash">
+    <main
+      className="arcade-viewport"
+      data-sector={activeSector.toLowerCase()}
+      aria-label="Jetslash"
+    >
       <canvas ref={canvasRef} className="arcade-canvas" />
 
       <CombatHud bridge={hudBridge} visible={phase === 'PLAYING'} />
@@ -101,8 +117,10 @@ export const ArcadeRoute: React.FC = () => {
       {(phase === 'ATTRACT' || phase === 'LAUNCHING') && (
         <AttractOverlay
           topEntries={leaderboard}
+          activeSector={activeSector}
           launching={phase === 'LAUNCHING'}
           wordmarkRef={wordmarkRef}
+          onSelectSector={handleSelectSector}
           onLaunchClick={handleLaunch}
         />
       )}

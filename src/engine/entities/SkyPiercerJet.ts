@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { clamp, damp, PLAYER_Z } from '../core/MathScratch';
+import {
+  DEFAULT_SECTOR_ID,
+  getSectorConfig,
+  type SectorConfig,
+} from '../core/SectorConfig';
 
 export const PLAYER_CORE_HIT_RADIUS = 0.72;
 export const PLAYER_VISUAL_HALF_SPAN = 1.72;
@@ -51,6 +56,9 @@ export interface JetWeaponVisualState {
 export class SkyPiercerJet {
   public readonly root = new THREE.Group();
   public readonly bodyRig = new THREE.Group();
+  private readonly classicHullGroup = new THREE.Group();
+  private readonly orbitalHullGroup = new THREE.Group();
+  private readonly nebulaHullGroup = new THREE.Group();
 
   public x = 0;
   public z = PLAYER_Z;
@@ -61,11 +69,17 @@ export class SkyPiercerJet {
 
   private readonly hullMat: THREE.MeshStandardMaterial;
   private readonly darkTrimMat: THREE.MeshStandardMaterial;
+  private readonly wingPanelMat: THREE.MeshStandardMaterial;
+  private readonly canopyMat: THREE.MeshStandardMaterial;
+  private readonly canopyCoreMat: THREE.MeshBasicMaterial;
   private readonly cyanAccentMat: THREE.MeshStandardMaterial;
   private readonly burnerOuterMat: THREE.MeshBasicMaterial;
+  private readonly burnerMidMat: THREE.MeshBasicMaterial;
   private readonly burnerCoreMat: THREE.MeshBasicMaterial;
   private readonly burnerLeft: THREE.Group;
   private readonly burnerRight: THREE.Group;
+  private baseHullEmissiveHex = 0x38bdf8;
+  private baseHullEmissiveIntensity = 0.14;
 
   // High-Visibility Shield Aura (2 charges = dual concentric halo + geodesic dome)
   private readonly shieldGroup = new THREE.Group();
@@ -89,7 +103,11 @@ export class SkyPiercerJet {
   private thrustBoost = 1;
 
   constructor() {
+    this.classicHullGroup.name = 'jet-hull-stratosphere';
+    this.orbitalHullGroup.name = 'jet-hull-orbital';
+    this.nebulaHullGroup.name = 'jet-hull-nebula';
     this.root.add(this.bodyRig);
+    this.bodyRig.add(this.classicHullGroup, this.orbitalHullGroup, this.nebulaHullGroup);
 
     this.hullMat = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
@@ -111,7 +129,17 @@ export class SkyPiercerJet {
       fog: false,
     });
 
-    const canopyMat = new THREE.MeshStandardMaterial({
+    this.wingPanelMat = new THREE.MeshStandardMaterial({
+      color: '#0A192F',
+      emissive: '#040B18',
+      emissiveIntensity: 0.36,
+      flatShading: true,
+      roughness: 0.3,
+      metalness: 0.5,
+      fog: false,
+    });
+
+    this.canopyMat = new THREE.MeshStandardMaterial({
       color: '#0284C7',
       emissive: '#00AEEF',
       emissiveIntensity: 0.65,
@@ -121,7 +149,7 @@ export class SkyPiercerJet {
       fog: false,
     });
 
-    const canopyCoreMat = new THREE.MeshBasicMaterial({
+    this.canopyCoreMat = new THREE.MeshBasicMaterial({
       color: '#E0F2FE',
       fog: false,
     });
@@ -144,7 +172,7 @@ export class SkyPiercerJet {
       depthWrite: false,
       fog: false,
     });
-    const burnerMidMat = new THREE.MeshBasicMaterial({
+    this.burnerMidMat = new THREE.MeshBasicMaterial({
       color: '#FBBF24',
       transparent: true,
       opacity: 0.88,
@@ -160,11 +188,12 @@ export class SkyPiercerJet {
     this.materials.push(
       this.hullMat,
       this.darkTrimMat,
-      canopyMat,
-      canopyCoreMat,
+      this.wingPanelMat,
+      this.canopyMat,
+      this.canopyCoreMat,
       this.cyanAccentMat,
       this.burnerOuterMat,
-      burnerMidMat,
+      this.burnerMidMat,
       this.burnerCoreMat,
     );
 
@@ -300,12 +329,12 @@ export class SkyPiercerJet {
     const spineMesh = new THREE.Mesh(spineGeo, this.hullMat);
     const chineMesh = new THREE.Mesh(chineGeo, this.darkTrimMat);
     const canopyFrameMesh = new THREE.Mesh(canopyFrameGeo, this.darkTrimMat);
-    const canopyMesh = new THREE.Mesh(canopyGeo, canopyMat);
-    const canopyInnerMesh = new THREE.Mesh(canopyInnerGeo, canopyCoreMat);
+    const canopyMesh = new THREE.Mesh(canopyGeo, this.canopyMat);
+    const canopyInnerMesh = new THREE.Mesh(canopyInnerGeo, this.canopyCoreMat);
     const rightWing = new THREE.Mesh(wingExtrude, this.hullMat);
     const leftWing = new THREE.Mesh(wingMirror, this.hullMat);
-    const rightWingPanel = new THREE.Mesh(wingPanelR, this.darkTrimMat);
-    const leftWingPanel = new THREE.Mesh(wingPanelL, this.darkTrimMat);
+    const rightWingPanel = new THREE.Mesh(wingPanelR, this.wingPanelMat);
+    const leftWingPanel = new THREE.Mesh(wingPanelL, this.wingPanelMat);
     const dorsalSpineMesh = new THREE.Mesh(dorsalSpineGeo, this.cyanAccentMat);
     const rightCanard = new THREE.Mesh(canardR, this.cyanAccentMat);
     const leftCanard = new THREE.Mesh(canardL, this.cyanAccentMat);
@@ -328,7 +357,7 @@ export class SkyPiercerJet {
     const rightTip = new THREE.Mesh(tipGeo, this.cyanAccentMat);
     rightTip.position.set(PLAYER_VISUAL_HALF_SPAN, 0.05, 0.88);
 
-    this.bodyRig.add(
+    this.classicHullGroup.add(
       chineMesh,
       noseMesh,
       spineMesh,
@@ -368,21 +397,90 @@ export class SkyPiercerJet {
     this.burnerLeft = new THREE.Group();
     this.burnerLeft.position.set(-0.27, 0.03, 1.36);
     this.burnerLeft.add(
-      new THREE.Mesh(nozzleLipGeo, burnerMidMat),
+      new THREE.Mesh(nozzleLipGeo, this.burnerMidMat),
       new THREE.Mesh(outerConeGeo, this.burnerOuterMat),
-      new THREE.Mesh(midConeGeo, burnerMidMat),
+      new THREE.Mesh(midConeGeo, this.burnerMidMat),
       new THREE.Mesh(coreConeGeo, this.burnerCoreMat),
     );
 
     this.burnerRight = new THREE.Group();
     this.burnerRight.position.set(0.27, 0.03, 1.36);
     this.burnerRight.add(
-      new THREE.Mesh(nozzleLipGeo, burnerMidMat),
+      new THREE.Mesh(nozzleLipGeo, this.burnerMidMat),
       new THREE.Mesh(outerConeGeo, this.burnerOuterMat),
-      new THREE.Mesh(midConeGeo, burnerMidMat),
+      new THREE.Mesh(midConeGeo, this.burnerMidMat),
       new THREE.Mesh(coreConeGeo, this.burnerCoreMat),
     );
     this.bodyRig.add(this.burnerLeft, this.burnerRight);
+
+    // Alternate silhouettes share this rig's controller, materials, and engine flames.
+    const orbitalSpineGeo = new THREE.BoxGeometry(0.62, 0.36, 3.25);
+    orbitalSpineGeo.translate(0, 0.08, -0.12);
+    const orbitalWingShape = new THREE.Shape();
+    orbitalWingShape.moveTo(0.28, -1.45);
+    orbitalWingShape.lineTo(1.95, -0.92);
+    orbitalWingShape.lineTo(1.72, 0.78);
+    orbitalWingShape.lineTo(0.34, 1.12);
+    orbitalWingShape.closePath();
+    const orbitalWingGeo = new THREE.ExtrudeGeometry(orbitalWingShape, { depth: 0.12, bevelEnabled: false });
+    orbitalWingGeo.rotateX(Math.PI / 2);
+    orbitalWingGeo.translate(0, 0.05, 0);
+    const orbitalWingMirror = mirrorExtrudeX(orbitalWingGeo);
+    const orbitalBoomGeo = new THREE.BoxGeometry(0.2, 0.3, 2.35);
+    const orbitalNacelleGeo = new THREE.CylinderGeometry(0.22, 0.28, 1.7, 8);
+    orbitalNacelleGeo.rotateX(Math.PI / 2);
+    const orbitalNacelleL = new THREE.Mesh(orbitalNacelleGeo, this.cyanAccentMat);
+    orbitalNacelleL.position.set(-0.88, 0.02, 0.8);
+    const orbitalNacelleR = new THREE.Mesh(orbitalNacelleGeo, this.cyanAccentMat);
+    orbitalNacelleR.position.set(0.88, 0.02, 0.8);
+    const orbitalBoomL = new THREE.Mesh(orbitalBoomGeo, this.darkTrimMat);
+    orbitalBoomL.position.set(-0.86, 0.1, 0.42);
+    const orbitalBoomR = new THREE.Mesh(orbitalBoomGeo, this.darkTrimMat);
+    orbitalBoomR.position.set(0.86, 0.1, 0.42);
+    this.geometries.push(orbitalSpineGeo, orbitalWingGeo, orbitalWingMirror, orbitalBoomGeo, orbitalNacelleGeo);
+    this.orbitalHullGroup.add(
+      new THREE.Mesh(orbitalSpineGeo, this.hullMat),
+      new THREE.Mesh(orbitalWingGeo, this.hullMat),
+      new THREE.Mesh(orbitalWingMirror, this.hullMat),
+      orbitalBoomL,
+      orbitalBoomR,
+      orbitalNacelleL,
+      orbitalNacelleR,
+      new THREE.Mesh(canopyGeo, this.canopyMat),
+      new THREE.Mesh(canopyInnerGeo, this.canopyCoreMat),
+    );
+
+    const nebulaHullGeo = new THREE.BoxGeometry(1.18, 0.58, 3.15);
+    nebulaHullGeo.translate(0, 0.08, -0.05);
+    const nebulaWingShape = new THREE.Shape();
+    nebulaWingShape.moveTo(0.44, -1.18);
+    nebulaWingShape.lineTo(2.48, -0.52);
+    nebulaWingShape.lineTo(2.32, 1.28);
+    nebulaWingShape.lineTo(0.46, 1.08);
+    nebulaWingShape.closePath();
+    const nebulaWingGeo = new THREE.ExtrudeGeometry(nebulaWingShape, { depth: 0.2, bevelEnabled: false });
+    nebulaWingGeo.rotateX(Math.PI / 2);
+    nebulaWingGeo.translate(0, 0.04, 0);
+    const nebulaWingMirror = mirrorExtrudeX(nebulaWingGeo);
+    const dorsalFinGeo = new THREE.ConeGeometry(0.38, 1.25, 4);
+    dorsalFinGeo.rotateX(Math.PI / 2);
+    const nebulaPodGeo = new THREE.BoxGeometry(0.62, 0.58, 1.35);
+    this.geometries.push(nebulaHullGeo, nebulaWingGeo, nebulaWingMirror, dorsalFinGeo, nebulaPodGeo);
+    for (const side of [-1, 1] as const) {
+      const pod = new THREE.Mesh(nebulaPodGeo, this.darkTrimMat);
+      pod.position.set(side * 1.86, 0.08, 0.5);
+      const fin = new THREE.Mesh(dorsalFinGeo, this.cyanAccentMat);
+      fin.position.set(side * 0.72, 0.28, 0.48);
+      fin.rotation.z = side * -0.18;
+      this.nebulaHullGroup.add(pod, fin);
+    }
+    this.nebulaHullGroup.add(
+      new THREE.Mesh(nebulaHullGeo, this.hullMat),
+      new THREE.Mesh(nebulaWingGeo, this.hullMat),
+      new THREE.Mesh(nebulaWingMirror, this.hullMat),
+      new THREE.Mesh(canopyGeo, this.canopyMat),
+      new THREE.Mesh(canopyInnerGeo, this.canopyCoreMat),
+    );
 
     // Diegetic Weapon Upgrade Attachments
     const ventGeo = new THREE.BoxGeometry(2.2, 0.09, 0.24);
@@ -510,7 +608,42 @@ export class SkyPiercerJet {
     this.shieldGroup.visible = false;
     this.root.add(this.shieldGroup);
 
+    this.setSector(getSectorConfig(DEFAULT_SECTOR_ID));
     this.syncRootPosition();
+  }
+
+  public setSector(sector: SectorConfig): void {
+    const j = sector.jet;
+    this.classicHullGroup.visible = sector.id === 'STRATOSPHERE';
+    this.orbitalHullGroup.visible = sector.id === 'ORBITAL';
+    this.nebulaHullGroup.visible = sector.id === 'NEBULA';
+    const engineSpan = sector.id === 'STRATOSPHERE' ? 0.27 : sector.id === 'ORBITAL' ? 0.88 : 0.96;
+    this.burnerLeft.position.x = -engineSpan;
+    this.burnerRight.position.x = engineSpan;
+    this.hullMat.color.set(j.hullHex);
+    this.hullMat.emissive.set(j.hullEmissiveHex);
+    this.baseHullEmissiveHex = this.hullMat.emissive.getHex();
+    this.baseHullEmissiveIntensity = j.hullEmissiveIntensity;
+    this.hullMat.emissiveIntensity = j.hullEmissiveIntensity;
+    this.hullMat.roughness = j.hullRoughness;
+    this.hullMat.metalness = j.hullMetalness;
+
+    this.darkTrimMat.color.set(j.trimHex);
+    this.darkTrimMat.emissive.set(j.trimEmissiveHex);
+
+    this.wingPanelMat.color.set(j.wingPanelHex);
+    this.wingPanelMat.emissive.set(j.wingPanelHex);
+    this.wingPanelMat.emissiveIntensity = sector.id === 'STRATOSPHERE' ? 0.32 : 0.65;
+
+    this.cyanAccentMat.color.set(j.accentHex);
+    this.cyanAccentMat.emissive.set(j.accentEmissiveHex);
+
+    this.canopyMat.color.set(j.canopyHex);
+    this.canopyMat.emissive.set(j.canopyEmissiveHex);
+    this.canopyCoreMat.color.set(j.canopyCoreHex);
+
+    this.burnerOuterMat.color.set(j.burnerOuterHex);
+    this.burnerMidMat.color.set(j.burnerMidHex);
   }
 
   public setLogicalPosition(x: number, z = PLAYER_Z): void {
@@ -569,12 +702,12 @@ export class SkyPiercerJet {
     // Unshielded damage hull flash
     if (this.invulnerableTimer > 0 && this.shieldFlashTimer <= 0) {
       const flashOn = Math.floor(this.invulnerableTimer * 26) % 2 === 0;
-      this.hullMat.emissive.setHex(flashOn ? 0xff1e56 : 0x38bdf8);
-      this.hullMat.emissiveIntensity = flashOn ? 1.15 : 0.14;
+      this.hullMat.emissive.setHex(flashOn ? 0xff1e56 : this.baseHullEmissiveHex);
+      this.hullMat.emissiveIntensity = flashOn ? 1.15 : this.baseHullEmissiveIntensity;
       this.bodyRig.visible = Math.floor(this.invulnerableTimer * 30) % 4 !== 0;
     } else {
-      this.hullMat.emissive.setHex(0x38bdf8);
-      this.hullMat.emissiveIntensity = 0.14;
+      this.hullMat.emissive.setHex(this.baseHullEmissiveHex);
+      this.hullMat.emissiveIntensity = this.baseHullEmissiveIntensity;
       this.bodyRig.visible = true;
     }
 

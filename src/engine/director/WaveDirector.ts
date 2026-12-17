@@ -1,5 +1,10 @@
 import type { PowerUpType, RunDurationSec } from '../../state/ArcadeStore';
 import { SPAWN_Z } from '../core/MathScratch';
+import {
+  DEFAULT_SECTOR_ID,
+  getSectorConfig,
+  type SectorConfig,
+} from '../core/SectorConfig';
 import type { EnemyFleet } from '../entities/EnemyFleet';
 import type { NullPointerBoss } from '../entities/NullPointerBoss';
 import type { PowerUpCanisters } from '../entities/PowerUpCanisters';
@@ -70,6 +75,7 @@ function spawnChevronSquadron(
   vz: number,
   dropOnLast: PowerUpType | null = null,
   startZ = SPAWN_Z,
+  spacingMul = 1.0,
 ): void {
   const sq = fleet.beginSquadron(count);
   const half = (count - 1) * 0.5;
@@ -77,7 +83,7 @@ function spawnChevronSquadron(
     const rel = i - half;
     fleet.spawnEnemy({
       archetype,
-      x: centerX + rel * 2.55,
+      x: centerX + rel * 2.55 * spacingMul,
       z: startZ - Math.abs(rel) * 2.3,
       vz,
       swayAmp: archetype === 'GLITCH_INTERCEPTOR' ? 2.4 : 1.15,
@@ -128,7 +134,16 @@ const TIMELINE_CUES: readonly TimelineCue[] = [
     progress01: 0.01,
     act: 1,
     action: ({ director, fleet }) =>
-      spawnChevronSquadron(fleet, 'BUG_DRONE', director.jitterOffset(0, 2.2), 5, 12.0),
+      spawnChevronSquadron(
+        fleet,
+        'BUG_DRONE',
+        director.jitterOffset(0, 2.2),
+        5,
+        12.0,
+        null,
+        SPAWN_Z,
+        director.getSector().enemies.formationSpacingMul,
+      ),
   },
   {
     progress01: 0.065,
@@ -146,7 +161,14 @@ const TIMELINE_CUES: readonly TimelineCue[] = [
     progress01: 0.125,
     act: 1,
     action: ({ director, fleet }) =>
-      spawnSineColumn(fleet, 'BUG_DRONE', director.jitterOffset(6.2, 1.4), 4, 12.8, 3.0),
+      spawnSineColumn(
+        fleet,
+        director.getSector().enemies.dartingInterceptorBias ? 'GLITCH_INTERCEPTOR' : 'BUG_DRONE',
+        director.jitterOffset(6.2, 1.4),
+        4,
+        12.8,
+        3.0,
+      ),
   },
   {
     progress01: 0.185,
@@ -159,6 +181,8 @@ const TIMELINE_CUES: readonly TimelineCue[] = [
         5,
         13.2,
         director.pickNextDrop(ACT1_CORE_POOL),
+        SPAWN_Z,
+        director.getSector().enemies.formationSpacingMul,
       ),
   },
   {
@@ -170,7 +194,16 @@ const TIMELINE_CUES: readonly TimelineCue[] = [
         director.pickDynamicLaneX(),
         SPAWN_Z + 5,
       );
-      spawnChevronSquadron(fleet, 'BUG_DRONE', director.jitterOffset(3.2, 2.4), 5, 13.6);
+      spawnChevronSquadron(
+        fleet,
+        director.getSector().enemies.dartingInterceptorBias ? 'GLITCH_INTERCEPTOR' : 'BUG_DRONE',
+        director.jitterOffset(3.2, 2.4),
+        director.getSector().enemies.dartingInterceptorBias ? 4 : 5,
+        13.6,
+        null,
+        SPAWN_Z,
+        director.getSector().enemies.formationSpacingMul,
+      );
     },
   },
   {
@@ -311,6 +344,7 @@ export interface WaveStepEvents {
 export class WaveDirector {
   private cueCursor = 0;
   private currentAct: WaveAct = 1;
+  private sector: SectorConfig = getSectorConfig(DEFAULT_SECTOR_ID);
 
   private attractSpawnTimer = 0.4;
   private attractWaveCounter = 0;
@@ -327,6 +361,14 @@ export class WaveDirector {
     enteredAct2: false,
     enteredBossAct3: false,
   };
+
+  public setSector(sector: SectorConfig): void {
+    this.sector = sector;
+  }
+
+  public getSector(): SectorConfig {
+    return this.sector;
+  }
 
   public reset(explicitSeed?: number): void {
     this.cueCursor = 0;
@@ -543,7 +585,18 @@ export class WaveDirector {
     const laneX = this.pickDynamicLaneX();
 
     if (stepIdx % 3 === 0) {
-      spawnChevronSquadron(fleet, 'BUG_DRONE', laneX * 0.65, 4, 12.2, drop, SPAWN_Z);
+      spawnChevronSquadron(
+        fleet,
+        this.sector.enemies.dartingInterceptorBias && stepIdx % 6 === 0
+          ? 'GLITCH_INTERCEPTOR'
+          : 'BUG_DRONE',
+        laneX * 0.65,
+        4,
+        12.2,
+        drop,
+        SPAWN_Z,
+        this.sector.enemies.formationSpacingMul,
+      );
     } else if (stepIdx % 3 === 1) {
       const flankX = laneX >= 0 ? 6.4 : -6.4;
       spawnSineColumn(fleet, 'GLITCH_INTERCEPTOR', flankX, 3, 14.6, 2.8, SPAWN_Z);

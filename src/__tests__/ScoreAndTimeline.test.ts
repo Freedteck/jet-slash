@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   BOSS_DEFEATED_BASE_BONUS,
   BOSS_HULL_HIT_POINTS,
@@ -22,7 +22,9 @@ import {
 } from '../engine/entities/NullPointerBoss';
 import { PowerUpCanisters } from '../engine/entities/PowerUpCanisters';
 import { ProjectileField } from '../engine/entities/ProjectileField';
+import { SkyPiercerJet } from '../engine/entities/SkyPiercerJet';
 import { FIXED_DT } from '../engine/core/MathScratch';
+import { SECTORS } from '../engine/core/SectorConfig';
 
 describe('ScoreSystem Combo Curve, Boss Core Multipliers & Rank Cutoffs', () => {
   it('climbs combo smoothly from x1.0 up to x8.0 and resets to x1.0 on unshielded damage while retaining maxCombo', () => {
@@ -251,5 +253,90 @@ describe('WaveDirector 75s vs 60s Proportional 3-Act Timeline', () => {
 
     expect(runDropSignatures.size).toBeGreaterThan(1);
     expect(runLaneSignatures.size).toBeGreaterThan(1);
+  });
+
+  it('applies Orbital faster darting bias and Nebula wider spread enemy fire via SectorConfig', () => {
+    const scene = new THREE.Scene();
+    const fleet = new EnemyFleet(scene);
+    const projectiles = new ProjectileField(scene);
+    const jet = new SkyPiercerJet();
+    const canisters = new PowerUpCanisters(scene);
+    const boss = new NullPointerBoss(scene);
+
+    expect(fleet.pool.capacity).toBe(64);
+    expect(jet.bodyRig.getObjectByName('jet-hull-stratosphere')?.visible).toBe(true);
+
+    // 1. Stratosphere baseline drone speed & single shot
+    fleet.setSector(SECTORS.STRATOSPHERE);
+    const stratDrone = fleet.spawnEnemy({
+      archetype: 'BUG_DRONE',
+      x: 0,
+      z: -16,
+      initialFireDelay: 0.01,
+    })!;
+    expect(stratDrone.droneMesh.visible).toBe(true);
+    expect(stratDrone.orbitalVariantMesh.visible).toBe(false);
+    const stratVz = stratDrone.vz;
+    fleet.step(0.02, 0, 7.2, projectiles, false);
+    const stratShots = projectiles.enemyShots.activeCount;
+    fleet.resetAll();
+    projectiles.resetAll();
+
+    // 2. Orbital faster darting speed & higher sway frequency
+    fleet.setSector(SECTORS.ORBITAL);
+    jet.setSector(SECTORS.ORBITAL);
+    boss.setSector(SECTORS.ORBITAL);
+    canisters.setSector('ORBITAL');
+    const orbitalPickup = canisters.spawn('PAYLOAD', 0, -12)!;
+    expect(jet.bodyRig.getObjectByName('jet-hull-orbital')?.visible).toBe(true);
+    expect(boss.root.getObjectByName('boss-chassis-orbital')?.visible).toBe(true);
+    expect(orbitalPickup.housings.ORBITAL.visible).toBe(true);
+    expect(orbitalPickup.housings.NEBULA.visible).toBe(false);
+    expect(orbitalPickup.icons.PAYLOAD.visible).toBe(true);
+    const orbDrone = fleet.spawnEnemy({
+      archetype: 'BUG_DRONE',
+      x: 0,
+      z: -16,
+      swayAmp: 2.0,
+      initialFireDelay: 0.01,
+    })!;
+    expect(orbDrone.orbitalVariantMesh.visible).toBe(true);
+    expect(orbDrone.nebulaVariantMesh.visible).toBe(false);
+    expect(orbDrone.vz).toBeGreaterThan(stratVz);
+    expect(orbDrone.swayFreq).toBeGreaterThan(2.2);
+    fleet.resetAll();
+    projectiles.resetAll();
+
+    // 3. Nebula heavier/wider spread pair on drones & wider fan on carriers
+    fleet.setSector(SECTORS.NEBULA);
+    jet.setSector(SECTORS.NEBULA);
+    boss.setSector(SECTORS.NEBULA);
+    canisters.setSector('NEBULA');
+    expect(jet.bodyRig.getObjectByName('jet-hull-nebula')?.visible).toBe(true);
+    expect(boss.root.getObjectByName('boss-chassis-nebula')?.visible).toBe(true);
+    expect(orbitalPickup.housings.NEBULA.visible).toBe(true);
+    expect(orbitalPickup.icons.PAYLOAD.visible).toBe(true);
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    boss.spawnForRun(75);
+    expect(boss.getOpeningAttack()).toBe('SPREAD_BARRAGE');
+    boss.hp = Math.floor(boss.maxHp * 0.3);
+    expect(boss.getTempoMultiplier()).toBe(SECTORS.NEBULA.boss.enrageTempoMul);
+    randomSpy.mockRestore();
+    const nebDrone = fleet.spawnEnemy({
+      archetype: 'BUG_DRONE',
+      x: 0,
+      z: -16,
+      initialFireDelay: 0.01,
+    })!;
+    expect(nebDrone.vz).toBeLessThan(stratVz);
+    expect(nebDrone.nebulaVariantMesh.visible).toBe(true);
+    fleet.step(0.02, 0, 7.2, projectiles, false);
+    expect(projectiles.enemyShots.activeCount).toBeGreaterThan(stratShots);
+
+    fleet.dispose();
+    projectiles.dispose();
+    canisters.dispose();
+    boss.dispose();
+    jet.dispose();
   });
 });

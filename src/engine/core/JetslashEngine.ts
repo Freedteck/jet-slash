@@ -1,12 +1,20 @@
 import * as THREE from 'three';
 import {
+  ATTRACT_SECTOR_CYCLE_SEC,
   DEFAULT_OPERATOR_CONFIG,
+  DEFAULT_SECTOR_ID,
+  getNextSectorId,
+  getSectorConfig,
+  normalizeSectorId,
   type GamePhase,
   type HudImperativeSink,
   type OperatorConfig,
   type PowerUpType,
   type RunSummary,
+  type SectorConfig,
+  type SectorId,
 } from '../../state/ArcadeStore';
+import { ATTRACT_MANUAL_HOLD_SEC } from './SectorConfig';
 import { AIPilot } from '../director/AIPilot';
 import { ScoreSystem } from '../director/ScoreSystem';
 import { WaveDirector } from '../director/WaveDirector';
@@ -74,6 +82,7 @@ export interface EngineAudioSink {
 
 export interface JetslashEngineCallbacks {
   onPhaseChange?: (phase: GamePhase, summary?: RunSummary) => void;
+  onSectorChange?: (sector: SectorId) => void;
   onFirstUserGesture?: () => void;
 }
 
@@ -81,6 +90,7 @@ export interface JetslashEngineOptions {
   canvas?: HTMLCanvasElement | null;
   headless?: boolean;
   initialConfig?: OperatorConfig;
+  initialSector?: SectorId;
   hudSink?: HudImperativeSink | null;
   audioSink?: EngineAudioSink | null;
   callbacks?: JetslashEngineCallbacks;
@@ -118,6 +128,9 @@ export class JetslashEngine {
   private lastRafMs: number | null = null;
 
   private phase: GamePhase = 'ATTRACT';
+  private currentSectorId: SectorId = DEFAULT_SECTOR_ID;
+  private attractSectorTimerSec = 0;
+  private attractManualHoldSec = 0;
   private config: OperatorConfig;
   private hudSink: HudImperativeSink | null;
   private audioSink: EngineAudioSink | null;
@@ -156,10 +169,13 @@ export class JetslashEngine {
     bossActive: false,
     bossHp01: 1,
     bossCoreExposed: false,
+    bossName: '0x00 NULL-POINTER',
+    bossAccentHex: '#FF318C',
   };
 
   constructor(options: JetslashEngineOptions = {}) {
     this.config = options.initialConfig ? { ...options.initialConfig } : { ...DEFAULT_OPERATOR_CONFIG };
+    this.currentSectorId = normalizeSectorId(options.initialSector ?? DEFAULT_SECTOR_ID);
     this.hudSink = options.hudSink ?? null;
     this.audioSink = options.audioSink ?? null;
     this.callbacks = options.callbacks ?? {};
@@ -173,7 +189,7 @@ export class JetslashEngine {
       },
     });
 
-    this.stratosphere = new StratosphereScene(this.scene);
+    this.stratosphere = new StratosphereScene(this.scene, this.currentSectorId);
     this.projectiles = new ProjectileField(this.scene);
     this.canisters = new PowerUpCanisters(this.scene);
     this.enemyFleet = new EnemyFleet(this.scene);
@@ -186,6 +202,7 @@ export class JetslashEngine {
     this.scene.add(this.demoJet.root);
 
     this.titleSlashRig = new TitleSlashRig(this.scene);
+    this.applySectorToEntities(getSectorConfig(this.currentSectorId), true);
 
     if (!options.headless && options.canvas) {
       this.initRenderer(options.canvas);
@@ -266,6 +283,57 @@ export class JetslashEngine {
 
   public setConfig(config: OperatorConfig): void {
     this.config = { ...config };
+  }
+
+  public getSector(): SectorId {
+    return this.currentSectorId;
+  }
+
+  public getSectorConfig(): SectorConfig {
+    return getSectorConfig(this.currentSectorId);
+  }
+
+  public getAttractCycleProgress01(): number {
+    if (this.attractManualHoldSec > 0) {
+      return 0;
+    }
+    return clamp(this.attractSectorTimerSec / ATTRACT_SECTOR_CYCLE_SEC, 0, 1);
+  }
+
+  private applySectorToEntities(cfg: SectorConfig, immediateSky: boolean): void {
+    this.stratosphere.setSector(cfg, immediateSky);
+    this.heroJet.setSector(cfg);
+    this.demoJet.setSector(cfg);
+    this.titleSlashRig.setSector(cfg);
+    this.enemyFleet.setSector(cfg);
+    this.canisters.setSector(cfg.id);
+    this.boss.setSector(cfg);
+    this.waveDirector.setSector(cfg);
+  }
+
+  public setSector(
+    sectorId: SectorId,
+    options?: { lockSelection?: boolean; immediate?: boolean },
+  ): void {
+    const normalized = normalizeSectorId(sectorId);
+    const changed = normalized !== this.currentSectorId;
+    this.currentSectorId = normalized;
+    this.attractSectorTimerSec = 0;
+    if (options?.lockSelection) {
+      this.attractManualHoldSec = ATTRACT_MANUAL_HOLD_SEC;
+    }
+    const immediate = options?.immediate ?? true;
+    this.applySectorToEntities(getSectorConfig(normalized), immediate);
+    if (immediate) {
+      this.renderImmediateFrame();
+    }
+    if (changed) {
+      this.callbacks.onSectorChange?.(normalized);
+    }
+  }
+
+  public selectSector(sectorId: SectorId): void {
+    this.setSector(sectorId, { lockSelection: true, immediate: true });
   }
 
   public getPhase(): GamePhase {
@@ -375,6 +443,8 @@ export class JetslashEngine {
   private enterAttractState(): void {
     this.resetRun();
     this.attractDemoClock = 0;
+    this.attractSectorTimerSec = 0;
+    this.attractManualHoldSec = 0;
     this.launchElapsedSec = 0;
     this.input.clearLaunchQueue();
     this.titleSlashRig.resetSlashSequence();
@@ -403,7 +473,8 @@ export class JetslashEngine {
     this.heroJet.root.visible = true;
     this.audioSink?.setMusicIntensity(1);
     this.setPhase('PLAYING');
-    this.hudSink?.triggerBanner('WAVE 1', 'ENGAGE', 'c9');
+    const secCfg = this.getSectorConfig();
+    this.hudSink?.triggerBanner('WAVE 1', secCfg.boss.wave1Subtitle, 'c9');
     this.pushHudFrame();
   }
 
@@ -424,6 +495,7 @@ export class JetslashEngine {
       bossHp01: this.boss.getHp01(),
       durationPlayedSec: Math.min(this.runElapsedSec, this.config.runDurationSec),
       configuredDurationSec: this.config.runDurationSec,
+      sector: this.currentSectorId,
     });
     this.setPhase('SCORE_CARD', summary);
   }
@@ -493,6 +565,7 @@ export class JetslashEngine {
     }
 
     this.lastHighlightSnapshot = {
+      sector: this.currentSectorId,
       act: this.waveDirector.getCurrentAct(),
       playerX: this.heroJet.x,
       playerBank: clamp(this.playerVelXNorm, -1, 1),
@@ -666,6 +739,18 @@ export class JetslashEngine {
 
   private stepAttractSimulation(dt: number): void {
     this.attractDemoClock += dt;
+    if (this.attractManualHoldSec > 0) {
+      this.attractManualHoldSec = Math.max(0, this.attractManualHoldSec - dt);
+    } else {
+      this.attractSectorTimerSec += dt;
+      if (this.attractSectorTimerSec >= ATTRACT_SECTOR_CYCLE_SEC) {
+        this.attractSectorTimerSec = 0;
+        this.setSector(getNextSectorId(this.currentSectorId), {
+          lockSelection: false,
+          immediate: false,
+        });
+      }
+    }
     this.stratosphere.update(dt, 1.12);
 
     this.titleSlashRig.update({
@@ -779,17 +864,18 @@ export class JetslashEngine {
       boss: this.boss,
     });
 
+    const secCfg = this.getSectorConfig();
     if (waveEvents.enteredAct2) {
       this.stratosphere.setWaveActTarget(2);
       this.audioSink?.setMusicIntensity(2);
-      this.hudSink?.triggerBanner('WAVE 2', 'INTERCEPTORS INBOUND', 'jb');
+      this.hudSink?.triggerBanner('WAVE 2', secCfg.boss.wave2Subtitle, 'jb');
     }
     if (waveEvents.enteredBossAct3) {
       this.stratosphere.setWaveActTarget(3);
       this.audioSink?.setMusicIntensity(3);
       this.audioSink?.playSfx('BOSS_ALERT');
       this.cameraRig.addTrauma(0.38);
-      this.hudSink?.triggerBanner('WARNING — DREADNOUGHT', 'TARGET PYLONS & CORE', 'boss');
+      this.hudSink?.triggerBanner(secCfg.boss.warningTitle, 'TARGET PYLONS & CORE', 'boss');
     }
 
     const act = this.waveDirector.getCurrentAct();
@@ -1075,12 +1161,13 @@ export class JetslashEngine {
       return;
     }
 
+    const ep = this.getSectorConfig().enemies;
     const burstColor =
       arch === 'COMPILER_CARRIER'
-        ? 0x8b5cf6
+        ? ep.killBurstCarrierHex
         : arch === 'GLITCH_INTERCEPTOR'
-          ? 0xec1c65
-          : 0xff318c;
+          ? ep.killBurstInterceptorHex
+          : ep.killBurstDroneHex;
 
     this.explosions.spawnBurst({
       x: ex,
@@ -1348,9 +1435,12 @@ export class JetslashEngine {
     this.hudSnapshot.comboProgress01 = this.scoreSystem.getComboProgress01();
     this.hudSnapshot.shieldCharges = this.weapons.getShieldCharges();
     this.hudSnapshot.activeTimers = this.weapons.getActiveHudTimers();
+    const bossCfg = this.getSectorConfig().boss;
     this.hudSnapshot.bossActive = this.boss.isActive();
     this.hudSnapshot.bossHp01 = this.boss.getHp01();
     this.hudSnapshot.bossCoreExposed = this.boss.isCoreExposed();
+    this.hudSnapshot.bossName = bossCfg.hudName;
+    this.hudSnapshot.bossAccentHex = bossCfg.edgeHex;
     this.hudSink.updateFrame(this.hudSnapshot);
   }
 

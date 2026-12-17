@@ -34,6 +34,7 @@ export const CombatHud: React.FC<CombatHudProps> = ({ bridge, visible }) => {
   const shieldPip1Ref = useRef<HTMLSpanElement | null>(null);
 
   const bossPanelRef = useRef<HTMLDivElement | null>(null);
+  const bossNameRef = useRef<HTMLSpanElement | null>(null);
   const bossPctRef = useRef<HTMLSpanElement | null>(null);
   const bossBarFillRef = useRef<HTMLDivElement | null>(null);
   const bossCoreBadgeRef = useRef<HTMLSpanElement | null>(null);
@@ -80,6 +81,7 @@ export const CombatHud: React.FC<CombatHudProps> = ({ bridge, visible }) => {
       weaponTimers: weaponTimersRef.current,
       weaponBars: weaponBarsRef.current,
       bossPanel: bossPanelRef.current,
+      bossNameValue: bossNameRef.current,
       bossPctValue: bossPctRef.current,
       bossBarFill: bossBarFillRef.current,
       bossCoreBadge: bossCoreBadgeRef.current,
@@ -119,7 +121,9 @@ export const CombatHud: React.FC<CombatHudProps> = ({ bridge, visible }) => {
 
         <div ref={bossPanelRef} className="hud-boss-panel">
           <div className="hud-boss-header">
-            <span className="hud-boss-name">DREADNOUGHT</span>
+            <span ref={bossNameRef} className="hud-boss-name">
+              0x00 NULL-POINTER
+            </span>
             <span ref={bossPctRef} className="hud-boss-pct tabular-nums">
               100%
             </span>

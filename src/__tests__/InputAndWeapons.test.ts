@@ -13,6 +13,11 @@ import {
   PLAYER_Z,
 } from '../engine/core/MathScratch';
 import { JetslashEngine, PLAYER_IFRAME_DURATION } from '../engine/core/JetslashEngine';
+import {
+  ATTRACT_SECTOR_CYCLE_SEC,
+  SECTORS,
+  type SectorId,
+} from '../engine/core/SectorConfig';
 import { WeaponSystem } from '../engine/weapons/WeaponSystem';
 
 describe('InputManager 4-Mode Arbitration & Clamping', () => {
@@ -225,6 +230,80 @@ describe('FixedStepAccumulator & Headless JetslashEngine Swoop', () => {
     const snap = engine.getCapturedHighlightSnapshot();
     expect(snap).not.toBeNull();
     expect(snap?.act).toBeGreaterThanOrEqual(1);
+    expect(snap?.sector).toBe('STRATOSPHERE');
+
+    engine.dispose();
+  });
+
+  it('auto-cycles Attract Mode across all 3 sectors every ~13.5s and switches immediately on manual card selection', () => {
+    const seenSectors: SectorId[] = [];
+    let finalSummarySector: SectorId | null = null;
+    const engine = new JetslashEngine({
+      headless: true,
+      callbacks: {
+        onSectorChange: (sec) => seenSectors.push(sec),
+        onPhaseChange: (phase, summary) => {
+          if (phase === 'SCORE_CARD' && summary) {
+            finalSummarySector = summary.sector;
+          }
+        },
+      },
+    });
+
+    expect(SECTORS.STRATOSPHERE.shortBadge).toBe('STRAT');
+    expect(SECTORS.ORBITAL.shortBadge).toBe('ORBIT');
+    expect(SECTORS.NEBULA.shortBadge).toBe('NEB');
+    expect(engine.getSector()).toBe('STRATOSPHERE');
+    const stratFog = (engine.scene.fog as { color: { getHex: () => number } }).color.getHex();
+
+    // Advance past 1st idle Attract cycle (~13.6s) -> switches to ORBITAL
+    for (let i = 0; i < Math.ceil((ATTRACT_SECTOR_CYCLE_SEC + 0.15) / FIXED_DT); i += 1) {
+      engine.tick(FIXED_DT);
+    }
+    expect(engine.getSector()).toBe('ORBITAL');
+
+    // Advance past 2nd idle Attract cycle -> switches to NEBULA
+    for (let i = 0; i < Math.ceil((ATTRACT_SECTOR_CYCLE_SEC + 0.15) / FIXED_DT); i += 1) {
+      engine.tick(FIXED_DT);
+    }
+    expect(engine.getSector()).toBe('NEBULA');
+
+    // Advance past 3rd idle Attract cycle -> wraps back to STRATOSPHERE
+    for (let i = 0; i < Math.ceil((ATTRACT_SECTOR_CYCLE_SEC + 0.15) / FIXED_DT); i += 1) {
+      engine.tick(FIXED_DT);
+    }
+    expect(engine.getSector()).toBe('STRATOSPHERE');
+    expect(seenSectors).toEqual(['ORBITAL', 'NEBULA', 'STRATOSPHERE']);
+
+    // Manual card selection immediately switches live Attract Mode & locks launch sector
+    engine.selectSector('ORBITAL');
+    expect(engine.getSector()).toBe('ORBITAL');
+    expect(engine.boss.getCodeName()).toBe('ORBITAL WARDEN');
+    const orbitalFog = (engine.scene.fog as { color: { getHex: () => number } }).color.getHex();
+    expect(orbitalFog).not.toBe(stratFog);
+
+    // Selection remains locked across 15s while user prepares to launch
+    for (let i = 0; i < Math.ceil(15.0 / FIXED_DT); i += 1) {
+      engine.tick(FIXED_DT);
+    }
+    expect(engine.getSector()).toBe('ORBITAL');
+
+    // Switch to NEBULA, launch a 60s run, and verify summary + highlight snapshot carry NEBULA
+    engine.setConfig({ runDurationSec: 60, muted: false, masterVolume: 0.8, autoReturnAttract: true });
+    engine.selectSector('NEBULA');
+    expect(engine.boss.getCodeName()).toBe('NEBULA DREADNOUGHT');
+    const nebulaFog = (engine.scene.fog as { color: { getHex: () => number } }).color.getHex();
+    expect(nebulaFog).not.toBe(orbitalFog);
+    expect(nebulaFog).not.toBe(stratFog);
+
+    engine.startLaunch();
+    const maxRunSteps = Math.ceil((LAUNCH_SWOOP_DURATION + 70) / FIXED_DT);
+    for (let i = 0; i < maxRunSteps && engine.getPhase() !== 'SCORE_CARD'; i += 1) {
+      engine.tick(FIXED_DT);
+    }
+    expect(engine.getPhase()).toBe('SCORE_CARD');
+    expect(finalSummarySector).toBe('NEBULA');
+    expect(engine.getCapturedHighlightSnapshot()?.sector).toBe('NEBULA');
 
     engine.dispose();
   });
