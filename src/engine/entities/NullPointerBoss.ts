@@ -10,13 +10,19 @@ export type BossState =
   | 'LASER_SWEEP'
   | 'CORE_EXPOSED'
   | 'RADIAL_SALVO'
+  | 'TARGETED_LOCK'
   | 'DEFEATED';
+
+export type BossAttackKind = 'BEAM_SWEEP' | 'SPREAD_BARRAGE' | 'TARGETED_LOCK';
 
 export const BOSS_ENTRY_DURATION = 1.5;
 export const BOSS_TELEGRAPH_DURATION = 0.75; // Locked 0.75s warning lane before beam ignition
 export const BOSS_LASER_SWEEP_DURATION = 2.05;
 export const BOSS_CORE_WINDOW_DURATION = 3.5;
 export const BOSS_SALVO_DURATION = 2.6;
+export const BOSS_TARGETED_LOCK_DURATION = 2.5;
+export const BOSS_ENRAGE_HP_THRESHOLD = 0.4;
+export const BOSS_ENRAGE_TEMPO_MULT = 1.24;
 
 export const BOSS_PYLON_OFFSET_X = 5.4;
 export const BOSS_PYLON_RADIUS = 1.75;
@@ -55,6 +61,7 @@ export class NullPointerBoss {
   private readonly rightTelegraphMesh: THREE.Mesh;
   private readonly leftBeamMesh: THREE.Mesh;
   private readonly rightBeamMesh: THREE.Mesh;
+  private readonly coralEdgeMat: THREE.MeshStandardMaterial;
   private readonly telegraphMat: THREE.MeshBasicMaterial;
   private readonly beamMat: THREE.MeshBasicMaterial;
 
@@ -70,15 +77,27 @@ export class NullPointerBoss {
   public rightPylonHp = 480;
 
   private stateTimer = 0;
-  private cycleIndex = 0;
   private salvoShotTimer = 0;
   private animClock = 0;
+  private sweepProgress01 = 0;
+  private lockBurstCount = 0;
+  private hasSweptThisRun = false;
+
+  private readonly attackOrder: [BossAttackKind, BossAttackKind, BossAttackKind] = [
+    'BEAM_SWEEP',
+    'SPREAD_BARRAGE',
+    'TARGETED_LOCK',
+  ];
+  private attackSlot = 0;
+  private lastOpeningAttack: BossAttackKind | null = null;
+  private openingStreak = 0;
+  private lastCompletedAttack: BossAttackKind | null = null;
 
   // Active curtain world X coordinates
   public leftCurtainX = -4.8;
   public rightCurtainX = 4.8;
   private curtainStartCenter = 0;
-  private curtainSweepDir = 1;
+  private curtainSweepDir: 1 | -1 = 1;
 
   private readonly reusableResult: BossDamageResult = {
     hit: false,
@@ -98,7 +117,7 @@ export class NullPointerBoss {
       roughness: 0.35,
       metalness: 0.65,
     });
-    const coralEdgeMat = new THREE.MeshStandardMaterial({
+    this.coralEdgeMat = new THREE.MeshStandardMaterial({
       color: '#FF318C',
       emissive: '#FF318C',
       emissiveIntensity: 0.95,
@@ -138,7 +157,7 @@ export class NullPointerBoss {
 
     this.materials.push(
       obsidianMat,
-      coralEdgeMat,
+      this.coralEdgeMat,
       magentaTrimMat,
       violetCoreMat,
       amberPodMat,
@@ -177,7 +196,7 @@ export class NullPointerBoss {
     const mainWing = new THREE.Mesh(sweptSpanGeo, obsidianMat);
     mainWing.position.set(0, 0.15, -0.2);
 
-    const leadingBlade = new THREE.Mesh(coralBladeGeo, coralEdgeMat);
+    const leadingBlade = new THREE.Mesh(coralBladeGeo, this.coralEdgeMat);
     leadingBlade.position.set(0, 0.16, 1.02);
 
     const leftProng = new THREE.Mesh(prongGeo, magentaTrimMat);
@@ -266,6 +285,56 @@ export class NullPointerBoss {
     return clamp(this.hp / this.maxHp, 0, 1);
   }
 
+  public isEnraged(): boolean {
+    return this.isActive() && this.hp / this.maxHp < BOSS_ENRAGE_HP_THRESHOLD;
+  }
+
+  public getTempoMultiplier(): number {
+    return this.isEnraged() ? BOSS_ENRAGE_TEMPO_MULT : 1;
+  }
+
+  public getOpeningAttack(): BossAttackKind {
+    return this.attackOrder[0];
+  }
+
+  public getSweepDirection(): 1 | -1 {
+    return this.curtainSweepDir;
+  }
+
+  private shuffleAttackOrder(isRunStart: boolean): void {
+    for (let i = this.attackOrder.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = this.attackOrder[i]!;
+      this.attackOrder[i] = this.attackOrder[j]!;
+      this.attackOrder[j] = tmp;
+    }
+
+    if (isRunStart) {
+      if (
+        this.lastOpeningAttack !== null &&
+        this.attackOrder[0] === this.lastOpeningAttack &&
+        this.openingStreak >= 2
+      ) {
+        const swap = this.attackOrder[0];
+        this.attackOrder[0] = this.attackOrder[1]!;
+        this.attackOrder[1] = swap;
+      }
+      this.openingStreak =
+        this.attackOrder[0] === this.lastOpeningAttack ? this.openingStreak + 1 : 1;
+      this.lastOpeningAttack = this.attackOrder[0];
+      this.lastCompletedAttack = null;
+    } else if (
+      this.lastCompletedAttack !== null &&
+      this.attackOrder[0] === this.lastCompletedAttack
+    ) {
+      const swap = this.attackOrder[0];
+      this.attackOrder[0] = this.attackOrder[1]!;
+      this.attackOrder[1] = swap;
+    }
+
+    this.attackSlot = 0;
+  }
+
   public spawnForRun(runDurationSec: RunDurationSec): void {
     // Tuned HP curve: casual runs finish around 15%-45% HP left; high-combo core punishers slay with 3-10s left
     this.maxHp = runDurationSec === 60 ? 2_900 : 3_600;
@@ -278,9 +347,14 @@ export class NullPointerBoss {
     this.z = -48;
     this.state = 'ENTRY_DESCENT';
     this.stateTimer = BOSS_ENTRY_DURATION;
-    this.cycleIndex = 0;
     this.salvoShotTimer = 0.4;
     this.animClock = 0;
+    this.sweepProgress01 = 0;
+    this.lockBurstCount = 0;
+    this.hasSweptThisRun = false;
+    this.curtainSweepDir = Math.random() < 0.5 ? -1 : 1;
+    this.shuffleAttackOrder(true);
+    this.coralEdgeMat.emissiveIntensity = 0.95;
 
     this.leftPylonGroup.visible = true;
     this.rightPylonGroup.visible = true;
@@ -292,6 +366,7 @@ export class NullPointerBoss {
   public reset(): void {
     this.state = 'INACTIVE';
     this.hp = this.maxHp;
+    this.coralEdgeMat.emissiveIntensity = 0.95;
     this.root.visible = false;
     this.root.position.set(0, -200, -50);
     this.hideCurtains();
@@ -315,8 +390,13 @@ export class NullPointerBoss {
       return events;
     }
 
-    this.animClock += dt;
+    const enraged = this.isEnraged();
+    const tempoMult = enraged ? BOSS_ENRAGE_TEMPO_MULT : 1;
+    this.animClock += dt * (enraged ? 1.16 : 1);
     this.stateTimer -= dt;
+    this.coralEdgeMat.emissiveIntensity = enraged
+      ? 1.28 + Math.sin(this.animClock * 16) * 0.22
+      : 0.95;
 
     if (this.state === 'ENTRY_DESCENT') {
       const progress = 1 - clamp(this.stateTimer / BOSS_ENTRY_DURATION, 0, 1);
@@ -324,62 +404,65 @@ export class NullPointerBoss {
       this.z = lerp(-48, -23.5, eased);
       this.x = 0;
       if (this.stateTimer <= 0) {
-        this.beginLaserTelegraph(pilotX);
-        events.enteredLaserTelegraph = true;
+        this.beginNextAttack(pilotX, events);
       }
     } else if (this.state === 'LASER_TELEGRAPH') {
-      this.x = damp(this.x, this.curtainStartCenter * 0.4, 4, dt);
+      this.x = damp(this.x, this.curtainStartCenter * 0.4, 4 * tempoMult, dt);
       this.updateCurtainMeshes(true, false);
       if (this.stateTimer <= 0) {
         this.state = 'LASER_SWEEP';
-        this.stateTimer = BOSS_LASER_SWEEP_DURATION;
+        this.sweepProgress01 = 0;
+        this.stateTimer = BOSS_LASER_SWEEP_DURATION / tempoMult;
       }
     } else if (this.state === 'LASER_SWEEP') {
-      const sweepProgress = 1 - clamp(this.stateTimer / BOSS_LASER_SWEEP_DURATION, 0, 1);
-      // Smoothly sweep the twin curtains 4.4 units across the lane while maintaining wide dodgeable gaps
-      const offset = Math.sin(sweepProgress * Math.PI) * 3.8 * this.curtainSweepDir;
+      this.sweepProgress01 = clamp(
+        this.sweepProgress01 + (dt / BOSS_LASER_SWEEP_DURATION) * tempoMult,
+        0,
+        1,
+      );
+      // Smooth one-way directional sweep (+1 = left-to-right, -1 = right-to-left) preserving wide dodgeable gaps
+      const easedSweep = 0.5 - 0.5 * Math.cos(this.sweepProgress01 * Math.PI);
+      const sweepSpan = enraged ? 4.4 : 4.0;
+      const offset = easedSweep * sweepSpan * this.curtainSweepDir;
       this.leftCurtainX = this.curtainStartCenter - 4.9 + offset;
       this.rightCurtainX = this.curtainStartCenter + 4.9 + offset;
-      this.x = damp(this.x, this.curtainStartCenter + offset * 0.5, 5, dt);
+      this.x = damp(this.x, this.curtainStartCenter + offset * 0.5, 5 * tempoMult, dt);
       this.updateCurtainMeshes(false, true);
 
-      if (this.stateTimer <= 0) {
+      if (this.sweepProgress01 >= 1) {
         this.hideCurtains();
-        this.state = 'CORE_EXPOSED';
-        this.stateTimer = BOSS_CORE_WINDOW_DURATION;
-        this.salvoShotTimer = 0.45;
-        events.enteredCoreWindow = true;
+        this.finishCurrentAttack(pilotX, events);
       }
     } else if (this.state === 'CORE_EXPOSED') {
       this.x = Math.sin(this.animClock * 1.1) * 3.2;
       this.salvoShotTimer -= dt;
       if (this.salvoShotTimer <= 0) {
-        this.salvoShotTimer = 0.68;
-        this.fireCoreGuardOrbs(pilotX, projectiles);
+        this.salvoShotTimer = 0.68 / tempoMult;
+        this.fireCoreGuardOrbs(pilotX, projectiles, enraged);
       }
       if (this.stateTimer <= 0) {
-        this.state = 'RADIAL_SALVO';
-        this.stateTimer = BOSS_SALVO_DURATION;
-        this.salvoShotTimer = 0.25;
+        this.beginNextAttack(pilotX, events);
       }
     } else if (this.state === 'RADIAL_SALVO') {
       this.x = Math.sin(this.animClock * 1.65) * 5.2;
       this.salvoShotTimer -= dt;
       if (this.salvoShotTimer <= 0) {
-        this.salvoShotTimer = 0.56;
-        this.fireRadialPylonSalvo(projectiles);
+        this.salvoShotTimer = 0.56 / tempoMult;
+        this.fireRadialPylonSalvo(projectiles, enraged);
       }
       if (this.stateTimer <= 0) {
-        this.cycleIndex += 1;
-        if (this.cycleIndex % 2 === 1) {
-          this.state = 'CORE_EXPOSED';
-          this.stateTimer = BOSS_CORE_WINDOW_DURATION;
-          this.salvoShotTimer = 0.45;
-          events.enteredCoreWindow = true;
-        } else {
-          this.beginLaserTelegraph(pilotX);
-          events.enteredLaserTelegraph = true;
-        }
+        this.finishCurrentAttack(pilotX, events);
+      }
+    } else if (this.state === 'TARGETED_LOCK') {
+      const trackTargetX = clamp(pilotX * 0.55 + Math.sin(this.animClock * 2.2) * 1.4, -5.0, 5.0);
+      this.x = damp(this.x, trackTargetX, 4.4 * tempoMult, dt);
+      this.salvoShotTimer -= dt;
+      if (this.salvoShotTimer <= 0) {
+        this.salvoShotTimer = 0.6 / tempoMult;
+        this.fireTargetedLockVolley(pilotX, projectiles, enraged);
+      }
+      if (this.stateTimer <= 0) {
+        this.finishCurrentAttack(pilotX, events);
       }
     }
 
@@ -387,8 +470,8 @@ export class NullPointerBoss {
     const shutterTargetX = this.state === 'CORE_EXPOSED' ? 2.15 : 0.84;
     this.shutterLeft.position.x = damp(this.shutterLeft.position.x, -shutterTargetX, 12, dt);
     this.shutterRight.position.x = damp(this.shutterRight.position.x, shutterTargetX, 12, dt);
-    this.reactorCoreMesh.rotation.y += dt * (this.state === 'CORE_EXPOSED' ? 6.5 : 1.8);
-    this.reactorCoreMesh.rotation.x += dt * 2.4;
+    this.reactorCoreMesh.rotation.y += dt * (this.state === 'CORE_EXPOSED' ? 6.5 : 1.8) * tempoMult;
+    this.reactorCoreMesh.rotation.x += dt * 2.4 * tempoMult;
     const coreScale =
       this.state === 'CORE_EXPOSED' ? 1.18 + Math.sin(this.animClock * 20) * 0.12 : 0.82;
     this.reactorCoreMesh.scale.setScalar(coreScale);
@@ -399,11 +482,61 @@ export class NullPointerBoss {
     return events;
   }
 
+  private beginNextAttack(
+    pilotX: number,
+    events: { enteredCoreWindow: boolean; enteredLaserTelegraph: boolean },
+  ): void {
+    if (this.attackSlot >= this.attackOrder.length) {
+      this.shuffleAttackOrder(false);
+    }
+    const kind = this.attackOrder[this.attackSlot]!;
+    this.attackSlot += 1;
+    this.lastCompletedAttack = kind;
+    const tempoMult = this.getTempoMultiplier();
+
+    if (kind === 'BEAM_SWEEP') {
+      this.beginLaserTelegraph(pilotX);
+      events.enteredLaserTelegraph = true;
+    } else if (kind === 'SPREAD_BARRAGE') {
+      this.state = 'RADIAL_SALVO';
+      this.stateTimer = BOSS_SALVO_DURATION / tempoMult;
+      this.salvoShotTimer = 0.24 / tempoMult;
+    } else {
+      this.state = 'TARGETED_LOCK';
+      this.stateTimer = BOSS_TARGETED_LOCK_DURATION / tempoMult;
+      this.salvoShotTimer = 0.22 / tempoMult;
+    }
+  }
+
+  private finishCurrentAttack(
+    pilotX: number,
+    events: { enteredCoreWindow: boolean; enteredLaserTelegraph: boolean },
+  ): void {
+    if (this.attackSlot < this.attackOrder.length) {
+      this.state = 'CORE_EXPOSED';
+      this.stateTimer = BOSS_CORE_WINDOW_DURATION;
+      this.salvoShotTimer = 0.45 / this.getTempoMultiplier();
+      events.enteredCoreWindow = true;
+    } else {
+      this.beginNextAttack(pilotX, events);
+    }
+  }
+
   private beginLaserTelegraph(pilotX: number): void {
     this.state = 'LASER_TELEGRAPH';
-    this.stateTimer = BOSS_TELEGRAPH_DURATION;
-    this.curtainStartCenter = clamp(pilotX * 0.45, -3.5, 3.5);
-    this.curtainSweepDir = pilotX >= 0 ? -1 : 1;
+    this.stateTimer = this.isEnraged() ? BOSS_TELEGRAPH_DURATION * 0.88 : BOSS_TELEGRAPH_DURATION;
+    this.sweepProgress01 = 0;
+    this.curtainSweepDir = !this.hasSweptThisRun
+      ? Math.random() < 0.5
+        ? -1
+        : 1
+      : Math.random() < 0.7
+        ? (this.curtainSweepDir === 1
+            ? -1
+            : 1)
+        : this.curtainSweepDir;
+    this.hasSweptThisRun = true;
+    this.curtainStartCenter = clamp(pilotX * 0.35 - this.curtainSweepDir * 1.75, -3.4, 3.4);
     this.leftCurtainX = this.curtainStartCenter - 4.9;
     this.rightCurtainX = this.curtainStartCenter + 4.9;
     this.updateCurtainMeshes(true, false);
@@ -432,21 +565,27 @@ export class NullPointerBoss {
     }
   }
 
-  private fireCoreGuardOrbs(pilotX: number, projectiles: ProjectileField): void {
+  private fireCoreGuardOrbs(
+    pilotX: number,
+    projectiles: ProjectileField,
+    enraged: boolean,
+  ): void {
+    const speed = enraged ? 24.2 : 22;
     const spreadAngles = [-0.36, -0.18, 0.18, 0.36];
     for (const ang of spreadAngles) {
       projectiles.spawnEnemyShot({
         x: this.x + Math.sin(ang) * 2.2,
         z: this.z + 2.2,
-        vx: Math.sin(ang) * 22 + clamp((pilotX - this.x) * 0.12, -2.5, 2.5),
-        vz: Math.cos(ang) * 22,
+        vx: Math.sin(ang) * speed + clamp((pilotX - this.x) * 0.12, -2.5, 2.5),
+        vz: Math.cos(ang) * speed,
         colorHex: 0x8b5cf6,
         radius: 0.4,
       });
     }
   }
 
-  private fireRadialPylonSalvo(projectiles: ProjectileField): void {
+  private fireRadialPylonSalvo(projectiles: ProjectileField, enraged: boolean): void {
+    const speed = enraged ? 25.8 : 23.5;
     const origins: number[] = [this.x];
     if (this.leftPylonHp > 0) origins.push(this.x - BOSS_PYLON_OFFSET_X);
     if (this.rightPylonHp > 0) origins.push(this.x + BOSS_PYLON_OFFSET_X);
@@ -460,12 +599,52 @@ export class NullPointerBoss {
         projectiles.spawnEnemyShot({
           x: ox,
           z: this.z + 1.8,
-          vx: Math.sin(ang) * 23.5,
-          vz: Math.cos(ang) * 23.5,
+          vx: Math.sin(ang) * speed,
+          vz: Math.cos(ang) * speed,
           colorHex: o === 0 ? 0xff318c : 0xec1c65,
           radius: 0.38,
         });
       }
+    }
+  }
+
+  private fireTargetedLockVolley(
+    pilotX: number,
+    projectiles: ProjectileField,
+    enraged: boolean,
+  ): void {
+    this.lockBurstCount += 1;
+    const speed = enraged ? 27.2 : 25.0;
+    const originZ = this.z + 2.0;
+    const dz = Math.max(12, PLAYER_Z - originZ);
+    const baseAim = clamp(Math.atan2(pilotX - this.x, dz), -0.42, 0.42);
+    const triadOffsets = [-0.11, 0, 0.11];
+
+    for (let i = 0; i < triadOffsets.length; i += 1) {
+      const ang = baseAim + triadOffsets[i]!;
+      projectiles.spawnEnemyShot({
+        x: this.x + (i - 1) * 0.65,
+        z: originZ,
+        vx: Math.sin(ang) * speed,
+        vz: Math.cos(ang) * speed,
+        colorHex: i === 1 ? 0xff8800 : 0xff318c,
+        radius: i === 1 ? 0.42 : 0.37,
+      });
+    }
+
+    const useLeft = this.lockBurstCount % 2 === 0;
+    const pylonAlive = useLeft ? this.leftPylonHp > 0 : this.rightPylonHp > 0;
+    if (pylonAlive) {
+      const px = this.x + (useLeft ? -BOSS_PYLON_OFFSET_X : BOSS_PYLON_OFFSET_X);
+      const pylonAim = clamp(Math.atan2(pilotX - px, dz), -0.46, 0.46);
+      projectiles.spawnEnemyShot({
+        x: px,
+        z: this.z + 1.5,
+        vx: Math.sin(pylonAim) * (speed * 0.94),
+        vz: Math.cos(pylonAim) * (speed * 0.94),
+        colorHex: 0xec1c65,
+        radius: 0.38,
+      });
     }
   }
 
