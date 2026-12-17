@@ -45,6 +45,7 @@ export class TitleSlashRig {
   private attractClock = 0;
   private slashSoundFired = false;
   private slashCut01 = 0;
+  private titleXScale = 1;
 
   constructor(scene: THREE.Scene) {
     this.root.position.set(0, TITLE_Y, TITLE_Z);
@@ -72,6 +73,14 @@ export class TitleSlashRig {
 
   public setSector(sector: SectorConfig): void {
     this.contrailMat.color.set(sector.jet.contrailHex);
+  }
+
+  public setViewportAspect(aspect: number): void {
+    this.titleXScale = clamp((aspect / 0.75) * 0.94, 0.56, 1);
+  }
+
+  public getTitleXScale(): number {
+    return this.titleXScale;
   }
 
   public resetSlashSequence(): void {
@@ -117,17 +126,19 @@ export class TitleSlashRig {
       const eased = easeOutCubic(slashT);
 
       // Start immediately visible near the left edge of "J" so load is never empty
-      const jetWorldX = lerp(-11.4, PERCH_POS.x, eased);
+      const jetWorldX = lerp(-11.4 * this.titleXScale, PERCH_POS.x * this.titleXScale, eased);
       const idleHoverY =
         slashT >= 1 ? Math.sin((this.attractClock - SLASH_ENTRY_DURATION) * 2.8) * 0.1 : 0;
 
       heroJet.root.position.set(jetWorldX, PERCH_POS.y + idleHoverY, PERCH_POS.z);
-      heroJet.root.scale.setScalar(1.08);
+      heroJet.root.scale.set(1.08 * this.titleXScale, 1.08, 1.08);
 
       // Track nose tip progress [0..1] across the 2D wordmark span
-      const noseX = jetWorldX + 2.1;
+      const wordmarkStartX = TITLE_WORDMARK_START_X * this.titleXScale;
+      const wordmarkEndX = TITLE_WORDMARK_END_X * this.titleXScale;
+      const noseX = jetWorldX + 2.1 * this.titleXScale;
       this.slashCut01 = clamp(
-        (noseX - TITLE_WORDMARK_START_X) / (TITLE_WORDMARK_END_X - TITLE_WORDMARK_START_X),
+        (noseX - wordmarkStartX) / (wordmarkEndX - wordmarkStartX),
         0,
         1,
       );
@@ -161,8 +172,12 @@ export class TitleSlashRig {
         heroJet.setThrustBoost(1.35 + Math.sin(this.attractClock * 20) * 0.14);
       }
 
-      const wakeStart = TITLE_WORDMARK_START_X - 0.8;
-      const wakeEnd = clamp(jetWorldX - 1.5, wakeStart, TITLE_WORDMARK_END_X + 0.35);
+      const wakeStart = (TITLE_WORDMARK_START_X - 0.8) * this.titleXScale;
+      const wakeEnd = clamp(
+        jetWorldX - 1.5 * this.titleXScale,
+        wakeStart,
+        (TITLE_WORDMARK_END_X + 0.35) * this.titleXScale,
+      );
       const span = wakeEnd - wakeStart;
       const postFade =
         slashT < 1 ? 1 : 1 - clamp((this.attractClock - SLASH_ENTRY_DURATION) / 0.75, 0, 1);
@@ -180,8 +195,10 @@ export class TitleSlashRig {
       this.contrailMesh.visible = false;
 
       const u = easeInOutCubic(launchProgress01);
-      heroJet.root.scale.setScalar(lerp(1.08, 1.0, u));
+      const swoopScale = lerp(1.08, 1.0, u);
+      heroJet.root.scale.set(swoopScale * this.titleXScale, swoopScale, swoopScale);
       evalCubicBezier3D(_v3A, SWOOP_P0, SWOOP_P1, SWOOP_P2, SWOOP_P3, u);
+      _v3A.x *= this.titleXScale;
       heroJet.root.position.copy(_v3A);
       heroJet.x = _v3A.x;
       heroJet.z = _v3A.z;

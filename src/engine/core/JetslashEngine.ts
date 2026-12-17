@@ -245,6 +245,7 @@ export class JetslashEngine {
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
     this.cameraRig.setAspect(width, height);
+    this.titleSlashRig.setViewportAspect(width / height);
   }
 
   public setHudSink(sink: HudImperativeSink | null): void {
@@ -465,6 +466,7 @@ export class JetslashEngine {
 
   private beginActivePlay(): void {
     this.resetRun();
+    this.heroJet.root.scale.setScalar(1);
     this.hasCapturedRunMoment = false;
     this.momentPriority = 0;
     this.pendingCapturePriority = 0;
@@ -669,11 +671,16 @@ export class JetslashEngine {
 
     this.cameraRig.camera.updateMatrixWorld();
 
-    this.scratchProj.set(TITLE_WORDMARK_START_X, TITLE_Y, TITLE_Z).project(this.cameraRig.camera);
+    const titleXScale = this.titleSlashRig.getTitleXScale();
+    this.scratchProj
+      .set(TITLE_WORDMARK_START_X * titleXScale, TITLE_Y, TITLE_Z)
+      .project(this.cameraRig.camera);
     const leftPx = (this.scratchProj.x * 0.5 + 0.5) * width;
     const centerYPx = (-this.scratchProj.y * 0.5 + 0.5) * height;
 
-    this.scratchProj.set(TITLE_WORDMARK_END_X, TITLE_Y, TITLE_Z).project(this.cameraRig.camera);
+    this.scratchProj
+      .set(TITLE_WORDMARK_END_X * titleXScale, TITLE_Y, TITLE_Z)
+      .project(this.cameraRig.camera);
     const rightPx = (this.scratchProj.x * 0.5 + 0.5) * width;
 
     const spanPx = Math.max(160, rightPx - leftPx);

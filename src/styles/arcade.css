@@ -46,15 +46,16 @@
 html,
 body,
 #root {
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background: var(--c9-abyss);
   color: var(--c9-white);
   font-family: var(--font-arcade);
   -webkit-font-smoothing: antialiased;
   user-select: none;
-  touch-action: none;
+  touch-action: auto;
 }
 
 .tabular-nums {
@@ -66,8 +67,9 @@ body,
 /* Full-Bleed Sky Stage (Zero Grids, Zero Card Clutter) */
 .arcade-viewport {
   position: relative;
-  width: 100vw;
+  width: 100%;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: linear-gradient(180deg, #061630 0%, #11468f 56%, #2c88df 100%);
 }
@@ -85,6 +87,10 @@ body,
 }
 
 .arcade-viewport--sky {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
   background:
     radial-gradient(ellipse 90% 45% at 50% 105%, rgba(125, 211, 252, 0.34), transparent 70%),
     radial-gradient(ellipse 65% 35% at 18% 82%, rgba(255, 255, 255, 0.12), transparent 65%),
@@ -98,6 +104,7 @@ body,
   height: 100%;
   display: block;
   z-index: 1;
+  touch-action: none;
 }
 
 /* Subtle Real Partner Logo Lockup — High-Contrast Against Bright Sky (Zero Backdrop Box) */
@@ -1926,4 +1933,541 @@ body,
   text-align: center;
   text-decoration: none;
   padding: 0.85rem 1.2rem;
+}
+
+/* Responsive layouts: preserve the arcade composition while keeping every control readable and reachable. */
+@media (max-width: 900px) {
+  .hall-screen {
+    padding-right: clamp(1rem, 3vw, 2rem);
+    padding-left: clamp(1rem, 3vw, 2rem);
+  }
+
+  .staff-compact {
+    width: min(100%, 36rem);
+  }
+}
+
+@media (max-width: 700px) {
+  .attract-overlay {
+    padding:
+      max(0.65rem, env(safe-area-inset-top))
+      max(0.65rem, env(safe-area-inset-right))
+      max(0.5rem, env(safe-area-inset-bottom))
+      max(0.65rem, env(safe-area-inset-left));
+  }
+
+  .partner-logos {
+    gap: 0.42rem;
+  }
+
+  .partner-logo {
+    height: 20px;
+  }
+
+  .partner-logo--jb {
+    height: 18px;
+  }
+
+  .partner-logo-sep {
+    font-size: 0.82rem;
+  }
+
+  .attract-sector-rail {
+    top: 54%;
+    right: 0.65rem;
+    left: 0.65rem;
+    transform: translateY(-50%);
+    align-items: center;
+  }
+
+  .attract-sector-rail-label {
+    margin-bottom: 0.15rem;
+    padding-right: 0;
+    font-size: 0.62rem;
+  }
+
+  .attract-sector-stack {
+    width: 100%;
+    flex-direction: row;
+    justify-content: center;
+    gap: clamp(0.3rem, 2vw, 0.55rem);
+  }
+
+  .attract-sector-card {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    max-width: 7.5rem;
+    height: 4.25rem;
+    padding: 0.28rem 0.3rem;
+  }
+
+  .attract-sector-idx {
+    font-size: 0.58rem;
+  }
+
+  .attract-sector-name {
+    font-size: clamp(0.55rem, 2vw, 0.72rem);
+    letter-spacing: 0.045em;
+  }
+
+  .attract-sector-sub {
+    display: none;
+  }
+
+  .attract-bottom-cluster {
+    width: 100%;
+    gap: 0.55rem;
+    padding-bottom: max(0.15rem, env(safe-area-inset-bottom));
+  }
+
+  .attract-podium-strip {
+    gap: 0.35rem 0.75rem;
+  }
+
+  .attract-podium-item {
+    gap: 0.28rem;
+  }
+
+  .attract-chip-pos,
+  .attract-chip-callsign,
+  .attract-chip-score {
+    font-size: 0.72rem;
+  }
+
+  .attract-launch-cta {
+    width: min(100%, 23rem);
+    min-height: 3.5rem;
+    padding: 0.55rem 1rem;
+  }
+
+  .attract-cta-main {
+    font-size: clamp(1.05rem, 5vw, 1.35rem);
+  }
+
+  .attract-cta-sub {
+    font-size: 0.66rem;
+    letter-spacing: 0.12em;
+  }
+
+  .combat-hud {
+    padding:
+      max(0.5rem, env(safe-area-inset-top))
+      max(0.65rem, env(safe-area-inset-right))
+      max(0.55rem, env(safe-area-inset-bottom))
+      max(0.65rem, env(safe-area-inset-left));
+  }
+
+  .hud-top-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.2rem 0.65rem;
+  }
+
+  .hud-corner-stat {
+    min-width: 0;
+  }
+
+  .hud-micro-label {
+    font-size: 0.66rem;
+    letter-spacing: 0.13em;
+  }
+
+  .hud-score-readout,
+  .hud-timer-readout {
+    font-size: clamp(1.2rem, 6vw, 1.75rem);
+  }
+
+  .hud-boss-panel {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    margin-top: 0.15rem;
+  }
+
+  .hud-boss-name {
+    font-size: clamp(0.62rem, 2.4vw, 0.84rem);
+    letter-spacing: 0.08em;
+  }
+
+  .hud-boss-pct {
+    font-size: 0.9rem;
+  }
+
+  .hud-boss-bar-track {
+    height: 7px;
+  }
+
+  .hud-boss-sub {
+    font-size: 0.62rem;
+    letter-spacing: 0.1em;
+  }
+
+  .hud-bottom-row {
+    gap: 0.55rem;
+  }
+
+  .hud-combo-box,
+  .hud-weapons-stack {
+    width: calc(50% - 0.28rem);
+    min-width: 0;
+  }
+
+  .hud-combo-value {
+    font-size: 1.35rem;
+  }
+
+  .hud-weapon-row {
+    grid-template-columns: minmax(3.8rem, 1fr) minmax(1.5rem, 1.2fr) 2rem;
+    gap: 0.28rem;
+  }
+
+  .hud-weapon-name,
+  .hud-weapon-sec {
+    font-size: 0.64rem;
+    letter-spacing: 0.04em;
+  }
+
+  .hud-wave-banner {
+    padding: 0.35rem 0.6rem;
+  }
+
+  .hud-banner-title {
+    font-size: clamp(1rem, 5vw, 1.45rem);
+    letter-spacing: 0.1em;
+  }
+
+  .hud-banner-sub {
+    font-size: 0.72rem;
+    letter-spacing: 0.14em;
+  }
+
+  .debrief-backdrop {
+    align-items: flex-start;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    padding:
+      max(0.75rem, env(safe-area-inset-top))
+      max(0.7rem, env(safe-area-inset-right))
+      max(0.75rem, env(safe-area-inset-bottom))
+      max(0.7rem, env(safe-area-inset-left));
+  }
+
+  .debrief-stage {
+    width: min(100%, 42rem);
+    margin: auto 0;
+    gap: 0.72rem;
+  }
+
+  .debrief-top5-row {
+    grid-template-columns: 2rem minmax(0, 1fr) auto auto;
+    grid-template-rows: auto auto;
+    gap: 0.08rem 0.35rem;
+    padding: 0.34rem 0.38rem;
+  }
+
+  .debrief-top5-row > :nth-child(1) {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+
+  .debrief-top5-row > :nth-child(2) {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  .debrief-top5-row > :nth-child(3) {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .debrief-top5-row > :nth-child(4) {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .debrief-top5-row > :nth-child(5) {
+    grid-column: 4;
+    grid-row: 1;
+  }
+
+  .debrief-top5-row > :nth-child(6) {
+    grid-column: 3 / span 2;
+    grid-row: 2;
+  }
+
+  .debrief-row-pos,
+  .debrief-row-callsign,
+  .debrief-row-score {
+    font-size: 0.82rem;
+  }
+
+  .debrief-row-boss {
+    font-size: 0.62rem;
+    letter-spacing: 0.04em;
+  }
+
+  .debrief-collector-row {
+    flex-wrap: wrap;
+    gap: 0.55rem;
+  }
+
+  .debrief-moment-preview {
+    width: min(34vw, 8.2rem);
+    height: auto;
+    aspect-ratio: 16 / 9;
+  }
+
+  .debrief-qr-mini-svg {
+    width: 3.8rem;
+    height: 3.8rem;
+  }
+
+  .debrief-collector-meta {
+    flex-basis: calc(100% - 8rem);
+  }
+
+  .debrief-save-png-btn {
+    width: 100%;
+  }
+
+  .debrief-play-again-btn,
+  .arcade-btn,
+  .debrief-link-btn {
+    min-height: 44px;
+  }
+
+  .hall-screen {
+    height: auto;
+    width: 100%;
+    min-height: 100dvh;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    padding:
+      max(0.8rem, env(safe-area-inset-top))
+      max(0.65rem, env(safe-area-inset-right))
+      max(0.8rem, env(safe-area-inset-bottom))
+      max(0.65rem, env(safe-area-inset-left));
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0.55rem;
+  }
+
+  .hall-header {
+    gap: 0.5rem;
+    padding-bottom: 0.55rem;
+  }
+
+  .hall-header-right {
+    gap: 0.55rem;
+  }
+
+  .hall-title {
+    font-size: clamp(1.05rem, 5vw, 1.6rem);
+    letter-spacing: 0.07em;
+  }
+
+  .hall-columns-head {
+    display: none;
+  }
+
+  .hall-rows {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .hall-row {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    min-height: 3.5rem;
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr) auto auto;
+    grid-template-rows: auto auto;
+    gap: 0.08rem 0.35rem;
+    padding: 0.35rem 0.38rem;
+  }
+
+  .hall-row > :nth-child(1) {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+
+  .hall-row > :nth-child(2) {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hall-row > :nth-child(3) {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .hall-row > :nth-child(4) {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .hall-row > :nth-child(5) {
+    grid-column: 4;
+    grid-row: 1;
+  }
+
+  .hall-row > :nth-child(6) {
+    grid-column: 3 / span 2;
+    grid-row: 2;
+    text-align: right;
+  }
+
+  .hall-pos,
+  .hall-callsign,
+  .hall-score {
+    font-size: 0.82rem;
+  }
+
+  .hall-row--podium-1:not(.hall-row--empty) .hall-callsign,
+  .hall-row--podium-1:not(.hall-row--empty) .hall-score,
+  .hall-row--podium-2:not(.hall-row--empty) .hall-callsign,
+  .hall-row--podium-2:not(.hall-row--empty) .hall-score,
+  .hall-row--podium-3:not(.hall-row--empty) .hall-callsign,
+  .hall-row--podium-3:not(.hall-row--empty) .hall-score {
+    font-size: 0.88rem;
+  }
+
+  .hall-boss-stat {
+    font-size: 0.62rem;
+    letter-spacing: 0.04em;
+  }
+
+  .staff-compact {
+    width: 100%;
+    height: auto;
+    min-height: 100dvh;
+    justify-content: flex-start;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y;
+    padding:
+      max(0.8rem, env(safe-area-inset-top))
+      max(0.8rem, env(safe-area-inset-right))
+      max(0.8rem, env(safe-area-inset-bottom))
+      max(0.8rem, env(safe-area-inset-left));
+    gap: 1rem;
+  }
+
+  .staff-header {
+    gap: 0.5rem;
+  }
+
+  .staff-header-left {
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .staff-slider-row {
+    grid-template-columns: auto minmax(0, 1fr) 2.8rem;
+    gap: 0.55rem;
+  }
+
+  .staff-actions-row {
+    gap: 0.5rem;
+  }
+
+  .staff-actions-row .arcade-btn {
+    flex: 1 1 auto;
+  }
+
+  .pilot-card-page {
+    align-items: flex-start;
+    padding:
+      max(0.85rem, env(safe-area-inset-top))
+      max(0.8rem, env(safe-area-inset-right))
+      max(0.85rem, env(safe-area-inset-bottom))
+      max(0.8rem, env(safe-area-inset-left));
+  }
+
+  .pilot-card-shell {
+    gap: 0.9rem;
+  }
+
+  .pilot-card-header,
+  .pilot-card-brand {
+    gap: 0.45rem;
+  }
+
+  .pilot-card-place {
+    font-size: 0.68rem;
+  }
+}
+
+@media (max-height: 520px) and (min-width: 701px) {
+  .attract-sector-rail {
+    top: 56%;
+    right: 0.8rem;
+    left: auto;
+    align-items: flex-end;
+  }
+
+  .attract-sector-stack {
+    flex-direction: row;
+    gap: 0.35rem;
+  }
+
+  .attract-sector-card {
+    width: clamp(5.2rem, 10vw, 7rem);
+    height: 3.7rem;
+    padding: 0.25rem 0.35rem;
+  }
+
+  .attract-sector-sub {
+    display: none;
+  }
+
+  .attract-bottom-cluster {
+    gap: 0.45rem;
+    padding-bottom: 0.25rem;
+  }
+
+  .attract-podium-strip {
+    gap: 0.6rem;
+  }
+
+  .attract-podium-item > * {
+    font-size: 0.76rem;
+  }
+
+  .attract-launch-cta {
+    min-height: 0;
+    padding: 0.45rem 2.4rem;
+  }
+
+  .attract-cta-sub {
+    font-size: 0.68rem;
+  }
+
+  .debrief-backdrop {
+    align-items: flex-start;
+    overflow-y: auto;
+    touch-action: pan-y;
+    padding: 0.5rem 1rem;
+  }
+
+  .debrief-stage {
+    margin: auto 0;
+    gap: 0.5rem;
+  }
+
+  .staff-compact {
+    height: auto;
+    min-height: 100dvh;
+    justify-content: flex-start;
+    overflow-y: auto;
+    padding-top: 0.7rem;
+    padding-bottom: 0.7rem;
+  }
 }

@@ -18,6 +18,7 @@ import {
   SECTORS,
   type SectorId,
 } from '../engine/core/SectorConfig';
+import { PERCH_POS } from '../engine/vfx/TitleSlashRig';
 import { WeaponSystem } from '../engine/weapons/WeaponSystem';
 
 describe('InputManager 4-Mode Arbitration & Clamping', () => {
@@ -109,6 +110,28 @@ describe('InputManager 4-Mode Arbitration & Clamping', () => {
 });
 
 describe('FixedStepAccumulator & Headless JetslashEngine Swoop', () => {
+  it('fits the title slash to portrait viewports and restores the player jet at gameplay entry', () => {
+    const engine = new JetslashEngine({ headless: true });
+    engine.titleSlashRig.setViewportAspect(390 / 844);
+    const portraitScale = engine.titleSlashRig.getTitleXScale();
+
+    for (let i = 0; i < Math.ceil(0.8 / FIXED_DT); i += 1) {
+      engine.tick(FIXED_DT);
+    }
+
+    expect(engine.heroJet.root.position.x).toBeCloseTo(PERCH_POS.x * portraitScale, 2);
+    expect(engine.titleSlashRig.getSlashCut01()).toBe(1);
+
+    engine.startLaunch();
+    for (let i = 0; i < Math.ceil(LAUNCH_SWOOP_DURATION / FIXED_DT) + 1; i += 1) {
+      engine.tick(FIXED_DT);
+    }
+
+    expect(engine.getPhase()).toBe('PLAYING');
+    expect(engine.heroJet.root.scale.x).toBeCloseTo(1, 5);
+    engine.dispose();
+  });
+
   it('clamps multi-second background tab spikes to <= 0.1s and honors hitStop freeze frames', () => {
     const acc = new FixedStepAccumulator();
 
