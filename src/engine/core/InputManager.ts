@@ -84,16 +84,19 @@ export class InputManager {
       return Boolean(active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA'));
     };
 
+    const heldKeys = new Map<string, 'LEFT' | 'RIGHT'>();
+
     const onKeyDown = (ev: KeyboardEvent) => {
       if (isTextEntryFocused()) return;
       this.markGesture();
-      if (ev.code === 'ArrowLeft' || ev.code === 'KeyA') {
+      const left = ev.code === 'ArrowLeft' || ev.code === 'KeyA';
+      if (left || ev.code === 'ArrowRight' || ev.code === 'KeyD') {
         ev.preventDefault();
-        this.feedKey('LEFT', true);
-        this.launchQueued = true;
-      } else if (ev.code === 'ArrowRight' || ev.code === 'KeyD') {
-        ev.preventDefault();
-        this.feedKey('RIGHT', true);
+        if (!ev.repeat && !heldKeys.has(ev.code)) {
+          const dir = left ? 'LEFT' : 'RIGHT';
+          heldKeys.set(ev.code, dir);
+          this.feedKey(dir, true);
+        }
         this.launchQueued = true;
       } else if (ev.code === 'Space' || ev.code === 'Enter') {
         ev.preventDefault();
@@ -102,11 +105,12 @@ export class InputManager {
     };
 
     const onKeyUp = (ev: KeyboardEvent) => {
-      if (ev.code === 'ArrowLeft' || ev.code === 'KeyA') {
-        this.feedKey('LEFT', false);
-      } else if (ev.code === 'ArrowRight' || ev.code === 'KeyD') {
-        this.feedKey('RIGHT', false);
-      }
+      if (!heldKeys.delete(ev.code)) return;
+      // Map order preserves the newest still-held press without reactivating the keyboard.
+      const remaining = [...heldKeys.values()];
+      this.leftDown = remaining.includes('LEFT');
+      this.rightDown = remaining.includes('RIGHT');
+      this.lastKeyPressed = remaining.at(-1) ?? null;
     };
 
     const onMouseMove = (ev: MouseEvent) => {
@@ -163,10 +167,15 @@ export class InputManager {
       }
     };
 
-    const onBlur = () => {
+    const clearKeys = () => {
+      heldKeys.clear();
       this.leftDown = false;
       this.rightDown = false;
       this.lastKeyPressed = null;
+    };
+
+    const onBlur = () => {
+      clearKeys();
       this.activeTouchId = null;
     };
 
@@ -181,6 +190,7 @@ export class InputManager {
     element.addEventListener('touchcancel', onTouchEnd);
 
     this.cleanupFns = [
+      clearKeys,
       () => window.removeEventListener('keydown', onKeyDown),
       () => window.removeEventListener('keyup', onKeyUp),
       () => window.removeEventListener('blur', onBlur),
