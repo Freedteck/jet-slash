@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   InputManager,
   KEYBOARD_STRAFE_SPEED,
@@ -42,6 +42,32 @@ describe('InputManager 4-Mode Arbitration & Clamping', () => {
     const step3 = input.stepPlayerX(step2.x, FIXED_DT);
     expect(step3.x).toBeLessThan(step2.x);
     expect(step3.velXNorm).toBeCloseTo(-1, 5);
+  });
+
+  it.each([
+    ['KeyA', 'ArrowLeft', 'KeyD', -1],
+    ['ArrowRight', 'KeyD', 'ArrowLeft', 1],
+  ] as const)('keeps %s and %s independent and ignores repeats for priority', (key, alias, opposite, dir) => {
+    const input = new InputManager({ gamepadProvider: () => [] });
+    vi.stubGlobal('window', new EventTarget());
+    try {
+      input.attach(new EventTarget() as HTMLElement);
+      const step = (type: 'keydown' | 'keyup', code: string, repeat = false) => {
+        window.dispatchEvent(Object.assign(new Event(type), { code, repeat }));
+        return input.stepPlayerX(0, FIXED_DT).velXNorm;
+      };
+
+      step('keydown', key);
+      step('keydown', alias);
+      expect.soft(step('keyup', key)).toBeCloseTo(dir);
+      expect(step('keydown', opposite)).toBeCloseTo(-dir);
+      expect.soft(step('keydown', alias, true)).toBeCloseTo(-dir);
+      expect(step('keyup', opposite)).toBeCloseTo(dir);
+      expect(step('keyup', alias)).toBe(0);
+    } finally {
+      input.detach();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('caps mouse pointer X tracking speed at 38 u/s so cursor jumps never teleport across laser beams', () => {
